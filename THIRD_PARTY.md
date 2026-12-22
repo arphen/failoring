@@ -57,6 +57,9 @@ Development tools that are not shipped (Playwright, numpy, matplotlib, bezier-js
 * **Texture coordinates (2026-10-15):** `godot/assets/body_uv.json` holds the `vt` coordinates of the `body` group of
   the same `data/3dobjs/base.obj` (same commit, same CC0 statement), written by `tools/export_body_uv.py`, so the
   Godot mannequin can use textures painted for MakeHuman's UV layout. No other file is read.
+* **Expressions and hand poses (2026-12-22):** `godot/assets/life_shapes.json`, written by `tools/make_life_shapes.py` from the same
+  commit's `data/targets/expression/units/caucasian/*.target`, `data/rigs/default.mhskel`, `default_weights.mhw` and
+  `data/3dobjs/base.obj` (all CC0, as stated in each file's header).
 * **Photographic skins (not in the repo):** `tools/fetch_makehuman_skins.sh` downloads MakeHuman 1.1 skin textures
   (`download.tuxfamily.org/makehuman/assets/1.1/base/skins/textures/*_diffuse.png`, part of the MakeHuman system
   assets released as CC0 in 2020) into `godot/assets/skin/photo/`, which is git-ignored. Not downloaded or checked here

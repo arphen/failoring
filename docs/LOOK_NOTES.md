@@ -5,6 +5,23 @@ or a test number. Files: `godot/studio.gd`, `godot/skin.gd`, `godot/eyes.gd`, `g
 `eye.gdshader`, `studio_sky.gdshader`, `cloth.gdshader`; checks `godot/tests/look_check.gd` (headless) and
 `godot/tests/look_shot.gd` (renders, needs a window).
 
+## 2026-12-22: she puts it on herself, and likes it (`dressing.gd`, `life_shapes.gd`)
+
+Between Arrange and Fit (tl 1 to 2) the panels no longer just fly in: the mannequin dresses. One act per garment, in outfit order:
+`over` (tops and dresses closed in front: arms up, it slides over the head), `coat` (open fronts: one arm, the other arm, a shrug, the
+hands close it), `pull` (skirts and trousers: she bends and pulls the waistband up). `_classify` picks the act from the start pose.
+
+* A sleeve is kept in arm coordinates (distance along the arm, offset round it), so sliding it on is one number and it stays round
+  a moving arm. Everything ends exactly on the simulation's start (cloth `p2`, body `_start_v3`): the solver sees no difference.
+* After the drape, standing, she turns and looks at herself (`admire_rot`, 4.2 s). That is a real moving body for the solver.
+* `life_shapes.gd`: expressions and hand poses as vertex offsets, made by `tools/make_life_shapes.py` from MakeHuman's CC0 expression
+  units and finger rig. `body_node.face_to` is the expression to go to, `idle.look_to` where she looks. The resting hands are relaxed.
+* The mouth is only painted inside: opened wide it shows, so the big smile keeps the lips nearly closed.
+* `bodysuit` in `skin.gdshader` (off): a plain bodysuit for pictures to show around.
+
+Checks: `tests/dressing_check.tscn` (headless: starts and ends in the right place, no jumps, feet on the floor);
+`tests/dressing_shot.tscn` (pictures, or a film with `FL_FILM=12`). Not run: the GPU solver, the frame rate on the Mac.
+
 ## 2026-10-16: tailor's studio, real lighting, idle life, face (this supersedes the cove below)
 
 Godot 4.3 stable, Forward+ (Vulkan 1.2, MoltenVK on an Apple M3). Checks: `look_check.gd` (41), `idle_check.gd` (headless numbers for
