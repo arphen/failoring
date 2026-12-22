@@ -5,6 +5,29 @@ or a test number. Files: `godot/studio.gd`, `godot/skin.gd`, `godot/eyes.gd`, `g
 `eye.gdshader`, `studio_sky.gdshader`, `cloth.gdshader`; checks `godot/tests/look_check.gd` (headless) and
 `godot/tests/look_shot.gd` (renders, needs a window).
 
+## 2026-12-22: the bespoke house (this supersedes the room and the atelier's furniture below; the lamps, skin and mirror stand)
+
+The plastered room is now a tailor's shop you could walk into. Look only: nothing reaches the solver or the collision body.
+
+| file | what |
+|---|---|
+| `studio_kit.gd` | shapes (eased boxes, turned work, tubes, mouldings, cloth, folded bolts, cushions), materials, and `Batch`, which merges small pieces into one mesh per material and tells them apart by vertex colour |
+| `studio_house.gd` | walls with real openings, panelling, damask, cornice, coffers, sash windows with curtains, the street, the sun, the door, the fireplace; `Life` (clock, pendulum, fire flicker, furniture that steps aside) |
+| `studio_trade.gd` | the cloth walls, cutting bench, card patterns, thread wall, treadle machine, pressing bench, coat rail, chairs, shelves |
+| `assets/room/` | drawn pictures (rug, damask, patterns, plates, spines, labels, clock, sign), made by `tools/make_room_textures.py`, loaded straight from the files (`.gdignore`: no import step) |
+| `studio.gd` | where everything stands (`furnish`), `WINDOWS`, `PENDANTS`, `FIXED` (built-in things that stop the camera) |
+
+* **Sun**: one far spot light behind the back left corner; the walls and glazing bars shape it. Its patch falls beside the platform, never on
+  the mannequin, so garments are still judged under the softboxes. The haze (volumetric fog, medium and high) is lit by the sun only.
+* **Seeing her**: loose furniture between the camera and the mannequin is not drawn (`Life.in_the_way`); built-in things stop the camera
+  (`Studio.max_orbit_dist`). `look_check` asserts that every body view gets its full distance and that the platform and runway are clear.
+* **Depth of field is off**: Godot 4.3's blur softened the mannequin herself. Grain halved.
+* **Rim light** in `studio_surface.gdshader` is cut to 12%: Godot's rim adds up over every lamp in the room, and tweed glowed lime.
+* **Cost**: 47 to 280 draw calls and 45k to 340k triangles a view (before: 115 and 43k for the front view). Built in about 0.4 s. On the
+  software renderer the front view takes about 1.7x (low) and 1.4x (medium, high) the time it did, two other views 1.0x and 1.2x.
+  **Not measured on a real GPU**: run `look_bench.gd` on the Mac. First things to drop if it is slow: `haze`, then the sun's shadow.
+* Known before this work and unchanged: at high quality the skin's screen-space scattering (`sss`) washes out the face; dark patches on the tee.
+
 ## 2026-10-16: tailor's studio, real lighting, idle life, face (this supersedes the cove below)
 
 Godot 4.3 stable, Forward+ (Vulkan 1.2, MoltenVK on an Apple M3). Checks: `look_check.gd` (41), `idle_check.gd` (headless numbers for

@@ -5,7 +5,7 @@ render_mode blend_mix;
 
 uniform int mode = 0;
 uniform float vignette = 0.38;     // darkening at the corners
-uniform float grain = 0.045;       // grain amplitude
+uniform float grain = 0.022;       // grain amplitude
 
 void fragment() {
 	if (mode == 0) {

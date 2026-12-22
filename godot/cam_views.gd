@@ -18,7 +18,7 @@ const VIEWS := [
 	{"id": "face", "label": "Face", "focus": "head", "yaw": 0.25, "pitch": -0.02, "tip": "Head and shoulders"},
 	{"id": "torso", "label": "Torso", "focus": "torso", "yaw": 0.35, "pitch": -0.05, "tip": "Chest and waist: bodices, collars, darts"},
 	{"id": "legs", "label": "Legs", "focus": "legs", "yaw": 0.35, "pitch": -0.04, "tip": "Hips to feet: trousers, skirts, hems"},
-	{"id": "atelier", "label": "Atelier", "focus": "room", "yaw": -0.3, "pitch": -0.25, "fov": 50.0, "tip": "Step back: the whole room"},
+	{"id": "atelier", "label": "Atelier", "focus": "room", "yaw": -0.3, "pitch": -0.13, "fov": 55.0, "tip": "Stand by the door, at eye level: the whole shop"},
 	{"id": "mirror", "label": "Mirror", "focus": "mirror", "yaw": 0.64, "pitch": -0.08, "fov": 46.0,
 		"tip": "Look into the fitting mirror from in front of it: the back of the mannequin and of the garment"},
 	{"id": "table", "label": "Table", "focus": "table", "yaw": PI * 0.5, "pitch": -0.3, "fov": 40.0, "tip": "The cutting table"},

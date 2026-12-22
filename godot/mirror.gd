@@ -66,6 +66,7 @@ func _reflection_env() -> Environment:
 	e.ssr_enabled = false
 	e.ssil_enabled = false
 	e.ssao_enabled = false
+	e.volumetric_fog_enabled = false
 	e.sdfgi_enabled = false          # a second set of GI cascades is not worth it: the ambient light comes from the sky
 	e.ambient_light_energy = _env_src.ambient_light_energy + 0.15
 	return e

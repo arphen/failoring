@@ -7,7 +7,10 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 // kind: 0 floor boards, 1 plaster, 2 wool felt / carpet, 3 furniture wood, 4 woven cloth, 5 cutting mat, 6 worn paint,
 //       7 backdrop paper, 8 brushed enamel metal, 9 oriental rug (pattern plane = x, y of the object; dims = its size),
-//       10 paper tag with scribbled writing
+//       10 paper tag with scribbled writing, 11 herringbone parquet, 12 damask wallpaper, 13 leather, 14 velvet, 15 marble,
+//       16 glazed brick or tile (dims = one brick)
+// Every kind is multiplied by the mesh's vertex colour (sRGB; white when a mesh has none): studio_kit.gd merges many small
+// pieces into one mesh and tells them apart by it. `tinted` cloth takes its whole colour from the vertex.
 uniform int kind = 0;
 uniform vec3 col_a : source_color = vec3(0.5);
 uniform vec3 col_b : source_color = vec3(0.4);
@@ -18,19 +21,23 @@ uniform float dust = 0.5;              // 0 clean .. 1 dusty
 uniform float seed = 0.0;
 uniform bool use_world = true;         // pattern in world space (room, continuous across meshes) or object space (props)
 uniform vec3 grain_axis = vec3(1.0, 0.0, 0.0);
-uniform int pattern = 0;               // woven cloth: 0 plain, 1 stripes, 2 check, 3 pinstripe, 4 herringbone
+uniform int pattern = 0;               // woven cloth: 0 plain, 1 stripes, 2 check, 3 pinstripe, 4 herringbone, 5 windowpane, 6 tweed
+uniform bool tinted = false;
 uniform float pat_size = 0.02;         // stripe or check size (m)
 uniform float bump = 1.0;
 uniform float sheen = 0.25;
+uniform sampler2D motif : repeat_enable, filter_linear_mipmap_anisotropic, hint_default_black;   // the wallpaper's damask
 uniform vec2 dims = vec2(4.0, 3.0);      // rug size (m)
 
 varying vec3 v_p;
 varying vec3 v_n;
 varying vec3 v_wp;
+varying vec3 v_tint;
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_wp = wp;
+	v_tint = pow(COLOR.rgb, vec3(2.2));
 	v_p = use_world ? wp : VERTEX;
 	v_n = use_world ? normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz) : NORMAL;
 }
@@ -65,6 +72,9 @@ float fbm(vec2 p) {
 	float norm = 0.0;
 	for (int i = 0; i < 6; i++) {
 		float vis = 1.0 - smoothstep(0.12, 0.55, f * pw);
+		if (vis <= 0.0) {
+			break;                 // the finer octaves are smaller still: a wall across the room needs one or two of the six
+		}
 		s += a * vis * vnoise(p * f + float(i) * 17.3);
 		norm += a * vis;
 		f *= 2.03;
@@ -194,7 +204,7 @@ void fragment() {
 		alb = mix(alb, col_c, dust_k * 0.4);
 		rough = clamp(0.42 + 0.25 * grain + 0.25 * worn + 0.2 * dust_k, 0.3, 0.9);
 		spec = 0.5;
-		h = (grain * 0.0003 + fbm(gu * 90.0) * 0.00015) * bump;
+		h = (grain * 0.0003 + (pw < 0.004 ? fbm(gu * 90.0) * 0.00015 : 0.0)) * bump;
 	} else if (kind == 4) {
 		// woven cloth: plain weave threads, an optional stripe, check or pinstripe, fibres standing proud
 		vec2 u = p * scale;                                   // scale: threads per metre
@@ -210,11 +220,24 @@ void fragment() {
 			pb = step(0.5, fract(p.y / pat_size));
 		} else if (pattern == 3) {
 			pa = 1.0 - smoothstep(0.0003, 0.0003 + pw * 1.2, abs(fract(p.x / pat_size + 0.5) - 0.5) * pat_size);
+		} else if (pattern == 5) {
+			vec2 g = abs(fract(p / pat_size + 0.5) - 0.5) * pat_size;
+			pa = 0.8 * (1.0 - smoothstep(0.0005, 0.0005 + pw * 1.2, min(g.x, g.y))) * min(1.0, 0.002 / pw);
+		} else if (pattern == 6) {
+			pa = 0.55 * step(0.8, hash21(floor(u * 0.4))) * vis + 0.35 * smoothstep(0.35, 0.65, fbm(p * 260.0));
 		} else if (pattern == 4) {
 			float k = floor(u.x / 8.0);
 			pa = step(0.5, fract((u.y + k * 4.0 * (mod(k, 2.0) * 2.0 - 1.0)) / 8.0));
 		}
-		vec3 tint = mix(col_a, col_b, pa);
+		if (tinted && pattern == 4) {
+			// a true herringbone at suiting scale: the fine rib turns every 8 mm; far away only the stripes are left
+			float col = floor(p.x / 0.008);
+			float dir = mod(col, 2.0) * 2.0 - 1.0;
+			float rib = 0.5 + 0.5 * sin((p.y + dir * p.x) * 6.2831853 / 0.0032);
+			pa = mix(0.38 + 0.05 * dir, rib, clamp(1.0 - pw / 0.0012, 0.0, 1.0)) * 0.5;
+		}
+		vec3 ca = tinted ? v_tint : col_a;
+		vec3 tint = mix(ca, tinted ? mix(v_tint * 1.8, vec3(0.42, 0.39, 0.33), 0.35) : col_b, pa);
 		tint = mix(tint, col_c, pb * 0.8);
 		alb = tint * (0.86 + 0.26 * mix(0.5, wv, vis) + 0.12 * (fibre - 0.5));
 		alb = mix(alb, col_c * 0.5 + 0.3, dust_k * 0.15);
@@ -316,6 +339,91 @@ void fragment() {
 		rough = 0.85;
 		spec = 0.25;
 		h = fbm(p * 80.0) * 0.0002 * bump;
+	} else if (kind == 11) {
+		// herringbone parquet: blocks one unit wide and five long, laid at 45 degrees to the walls, waxed for a century
+		float W = 0.092 * scale;
+		vec2 q = vec2(p.x + p.y, p.y - p.x) * 0.70710678 / W;
+		vec2 c0 = floor(q);
+		float N = 5.0;
+		float m = mod(c0.x - c0.y, 2.0 * N);
+		bool hz = m < N;
+		vec2 id = hz ? vec2(c0.x - m, c0.y) : vec2(c0.x + 311.0, c0.y - (2.0 * N - 1.0 - m));
+		float al = hz ? q.x - (c0.x - m) : q.y - (c0.y - (2.0 * N - 1.0 - m));      // along the block, 0..N
+		float ac = hz ? fract(q.y) : fract(q.x);                                     // across it, 0..1
+		float d = min(min(ac, 1.0 - ac), min(al, N - al)) * W;
+		float gw = 0.0016 + pw * 0.8;
+		float groove = (1.0 - smoothstep(0.0003, gw, d)) * min(1.0, 0.0026 / gw);
+		float tone = hash21(id + seed);
+		float tone2 = hash21(id * 1.7 + 5.0);
+		vec2 gq = vec2(al * W * 2.6 + tone * 31.0, ac * W * 62.0 + tone2 * 50.0);
+		float g = fbm(gq + vec2(0.0, fbm(vec2(al * W * 3.0, ac * 2.0) + tone * 20.0) * 4.0));
+		float pores = pw < 0.004 ? smoothstep(0.62, 0.8, fbm(vec2(al * W * 9.0, ac * W * 260.0) + id * 2.3)) : 0.0;
+		vec3 base = mix(col_a, col_b, clamp(tone * 0.75 + 0.35 * g, 0.0, 1.0));
+		base *= 0.8 + 0.42 * g - 0.22 * pores;
+		base *= hz ? 1.0 : 0.92;                                                       // light falls differently on the two lays
+		alb = mix(base, base * 1.25 + 0.012, worn * 0.6);
+		alb = mix(alb, col_c, dust_k * 0.2);
+		alb *= 1.0 - 0.75 * groove;
+		// wax: glossy where it lies undisturbed, scuffed satin where people walk
+		float scuffs = smoothstep(0.55, 0.9, fbm(v_wp.xz * vec2(9.0, 5.0)));
+		rough = clamp(0.27 + 0.14 * g + 0.26 * worn + 0.12 * scuffs + 0.4 * groove + 0.12 * tone2 * 0.6, 0.2, 0.9);
+		spec = 0.5;
+		h = (g * 0.00012 - groove * 0.0006 + tone * 0.00025 - pores * 0.00008) * bump;
+		ao = 1.0 - 0.5 * groove;
+	} else if (kind == 12) {
+		// damask wallpaper: an ogee of leaves, matt on satin in one colour, a seam between the drops, faded where the light falls
+		float mot = texture(motif, vec2(p.x, -p.y) / vec2(0.46, 0.6325)).r;
+		float seam = 1.0 - smoothstep(0.0006, 0.0006 + pw, abs(fract(p.x / 0.92 + 0.5) - 0.5) * 0.92);
+		float mottle = fbm(p * 0.7 + seed);
+		alb = mix(col_a, col_b, mot);
+		alb *= 0.9 + 0.2 * mottle;
+		alb = mix(alb, col_c, 0.35 * wear * smoothstep(0.5, 0.85, fbm(p * vec2(0.9, 0.3) + 13.0)) + 0.25 * dust_k);
+		alb *= 1.0 - 0.25 * seam;
+		rough = mix(0.85, 0.5, mot);
+		spec = 0.35;
+		h = mot * 0.0003 * bump;
+	} else if (kind == 13) {
+		// old leather: a pebbled grain, creases, polished and paler where it has been sat on
+		float gr = fbm(p * 260.0);
+		float cr = 1.0 - abs(2.0 * fbm(p * 46.0 + 1.5 * fbm(p * 14.0)) - 1.0);
+		cr = smoothstep(0.8, 1.0, cr) * smoothstep(0.35, 0.7, fbm(p * 6.0 + 3.0));
+		float use = fbm(p * 5.0 + seed);
+		alb = mix(col_a, col_b, smoothstep(0.35, 0.8, use) * wear) * (0.86 + 0.25 * gr) * (1.0 - 0.28 * cr);
+		rough = clamp(0.44 + 0.16 * gr - 0.12 * use * wear + 0.2 * cr, 0.25, 0.9);
+		spec = 0.5;
+		h = (gr * 0.00025 - cr * 0.0006) * bump;
+	} else if (kind == 14) {
+		// velvet: dark into the pile, bright along its edge
+		float nap = fbm(vec2(p.x * 7.0, p.y * 1.6) + seed);
+		float fibre = fbm(p * 180.0);
+		alb = col_a * (0.72 + 0.4 * nap + 0.2 * fibre);
+		rough = 0.96;
+		spec = 0.15;
+		rim = sheen;
+		alb *= 0.55 + 0.75 * pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 1.5);
+		h = fibre * 0.00025 * bump;
+	} else if (kind == 15) {
+		// marble: soft clouds and veins that wander
+		vec2 q = p * 3.2 * scale + seed;
+		float w1 = fbm(q * 1.3);
+		float vein = 1.0 - abs(2.0 * fbm(q + 1.8 * vec2(w1, fbm(q + 7.0))) - 1.0);
+		vein = smoothstep(0.86, 1.0, vein);
+		alb = mix(col_a, col_b, 0.35 * w1 + 0.75 * vein);
+		rough = 0.2 + 0.12 * w1 + 0.2 * dust_k;
+		spec = 0.5;
+	} else if (kind == 16) {
+		// brick in running bond, sooty towards the middle of a firebox
+		vec2 q = p / dims;
+		q.x += 0.5 * mod(floor(q.y), 2.0);
+		vec2 id = floor(q);
+		vec2 f = fract(q);
+		float d = min(min(f.x, 1.0 - f.x) * dims.x, min(f.y, 1.0 - f.y) * dims.y);
+		float joint = 1.0 - smoothstep(0.002, 0.005 + pw, d);
+		alb = mix(col_a, col_b, hash21(id + seed)) * (0.75 + 0.5 * fbm(p * 45.0));
+		alb = mix(alb, col_c, joint);
+		rough = 0.88;
+		spec = 0.25;
+		h = (fbm(p * 60.0) * 0.0008 - joint * 0.003) * bump;
 	} else {
 		// enamel or brushed metal: streaks along grain_axis
 		vec2 gu = grain_uv(v_p, n0);
@@ -328,13 +436,13 @@ void fragment() {
 		h = br * 0.00008 * bump;
 	}
 
-	ALBEDO = alb;
+	ALBEDO = tinted && kind == 4 ? alb : alb * v_tint;
 	ROUGHNESS = clamp(rough, 0.04, 1.0);
 	SPECULAR = spec;
 	METALLIC = metal;
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.5;
-	RIM = rim;
+	RIM = rim * 0.12;          // Godot's rim is lit by every lamp in the room: at full strength tweed glowed lime and navy sky blue
 	RIM_TINT = 0.5;
 	NORMAL = bump_normal(normalize(NORMAL), VERTEX, h, 1.0);
 }

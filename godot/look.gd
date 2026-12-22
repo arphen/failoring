@@ -60,19 +60,21 @@ const EYE_DEFAULT := "brown"
 #   sss            screen-space subsurface scattering on the body (Forward+ only, extra pass; high only)
 #   gi / gi_cascades / gi_cell   SDFGI (real-time global illumination of the room; Forward+ only): cascades, finest cell (m)
 #   ssil / ssr     screen-space indirect light and reflections (floor, mirror, glossy cloth); Forward+ only
-#   dof            depth of field behind the subject (camera attributes)
+#   dof            depth of field behind the subject (camera attributes); off: Godot 4.3's blur also softened the mannequin herself
+#                  (her face was a smudge at 4 m), and the room is there to be looked at
+#   haze           volumetric fog lit by the sun only: shafts of light from the windows; Forward+ only
 #   probe          a reflection probe in the room (the diffusers, windows and props in glossy surfaces and in the eyes)
 const QUALITY_LEVELS := ["low", "medium", "high"]
 const QUALITY := {
 	"low": {"shadow_map": 2048, "shadow_filter": 1, "msaa": 0, "taa": false, "fxaa": true, "glow": false,
 		"ssao": false, "ssao_q": 1, "ssao_half": true, "weave": false, "ao": false, "heavy_every": 0, "sss": false, "skin_detail": 0.6,
-		"gi": false, "gi_cascades": 2, "gi_cell": 0.2, "ssil": false, "ssr": false, "dof": false, "probe": false},
+		"gi": false, "gi_cascades": 2, "gi_cell": 0.2, "ssil": false, "ssr": false, "dof": false, "probe": false, "haze": false},
 	"medium": {"shadow_map": 4096, "shadow_filter": 3, "msaa": 1, "taa": false, "fxaa": false, "glow": true,
 		"ssao": true, "ssao_q": 1, "ssao_half": true, "weave": true, "ao": true, "heavy_every": 3, "sss": false, "skin_detail": 1.0,
-		"gi": true, "gi_cascades": 2, "gi_cell": 0.15, "ssil": false, "ssr": true, "dof": true, "probe": true},
+		"gi": true, "gi_cascades": 2, "gi_cell": 0.15, "ssil": false, "ssr": true, "dof": false, "probe": true, "haze": true},
 	"high": {"shadow_map": 4096, "shadow_filter": 4, "msaa": 2, "taa": false, "fxaa": false, "glow": true,
 		"ssao": true, "ssao_q": 3, "ssao_half": false, "weave": true, "ao": true, "heavy_every": 2, "sss": true, "skin_detail": 1.0,
-		"gi": true, "gi_cascades": 3, "gi_cell": 0.1, "ssil": true, "ssr": true, "dof": true, "probe": true},
+		"gi": true, "gi_cascades": 3, "gi_cell": 0.1, "ssil": true, "ssr": true, "dof": false, "probe": true, "haze": true},
 }
 
 # Per-fabric look (ids from materials/fabrics.json). pattern: 0 plain, 1 twill, 2 satin, 3 knit, 4 nap, 5 smooth.
@@ -170,6 +172,18 @@ static func environment(e: Environment) -> void:
 	e.sdfgi_normal_bias = 1.1
 	e.sdfgi_probe_bias = 1.1
 	e.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
+	# haze: the air of a room with a fire and a kettle in it, thin enough that only the sun's shafts show (the other lamps do not
+	# light it, studio.gd build)
+	e.volumetric_fog_enabled = false        # set per quality level
+	e.volumetric_fog_density = 0.011
+	e.volumetric_fog_albedo = Color(1.0, 0.97, 0.92)
+	e.volumetric_fog_emission_energy = 0.0
+	e.volumetric_fog_anisotropy = 0.45
+	e.volumetric_fog_length = 12.0
+	e.volumetric_fog_detail_spread = 1.6
+	e.volumetric_fog_gi_inject = 0.0
+	e.volumetric_fog_ambient_inject = 0.0
+	e.volumetric_fog_sky_affect = 0.0
 	# a light colour grade: a hint of cool in the shadows and of warm in the highlights (per channel curves), a little
 	# contrast and saturation
 	e.adjustment_enabled = true
@@ -220,6 +234,7 @@ static func apply_quality(level: String, env: Environment, key: Light3D, vp: Vie
 	env.ambient_light_energy = AMBIENT if gi_on else AMBIENT_NOGI
 	env.ssil_enabled = bool(q["ssil"]) and has_rd
 	env.ssr_enabled = bool(q["ssr"]) and has_rd
+	env.volumetric_fog_enabled = bool(q["haze"]) and has_rd
 	if _attr != null:
 		_attr.dof_blur_far_enabled = bool(q["dof"]) and has_rd
 	if _probe != null:

@@ -2,7 +2,7 @@
 #   godot --path godot --script res://tests/look_shot.gd -- <out_dir> [preset] [quality] [skin] [hair] [eyes]
 # Needs a window (pixels): on a headless Linux machine run it under xvfb-run. Writes <out_dir>/look_<shot>.png for a
 # few fixed cameras (full length, face, three-quarter face, back, arm and thigh close-ups, the studio from afar).
-# FL_SHOTS=face,full renders only those; FL_SKIN_DEBUG=n shows a skin mask (skin.gdshader debug_view).
+# FL_SHOTS=face,full renders only those; FL_SIZE=1280x720 sets the picture size, FL_FRAMES=24 the settling frames per shot; FL_SKIN_DEBUG=n shows a skin mask (skin.gdshader debug_view).
 extends SceneTree
 
 const Look = preload("res://look.gd")
@@ -38,6 +38,17 @@ const SHOTS := [
 	["forms", Vector3(1.7, 1.5, -0.3), Vector3(4.05, 1.1, -1.6), 40.0],
 	["tea", Vector3(-1.9, 1.4, -2.2), Vector3(-3.9, 0.7, -4.0), 38.0],
 	["mirror", Vector3(-0.6, 1.4, 0.6), Vector3(-3.35, 1.0, -1.55), 38.0],
+	# the shop, close up
+	["bolts", Vector3(-1.6, 1.45, -2.0), Vector3(-3.1, 1.25, -4.5), 42.0],
+	["bench", Vector3(-1.75, 1.75, 0.95), Vector3(-3.7, 0.72, 0.6), 44.0],
+	["bench2", Vector3(-3.05, 1.35, -0.25), Vector3(-3.95, 0.74, 0.0), 44.0],
+	["hearth", Vector3(1.9, 1.35, -0.55), Vector3(4.5, 0.95, -1.3), 46.0],
+	["machine", Vector3(2.75, 1.35, 2.15), Vector3(4.6, 1.0, 1.35), 48.0],
+	["coats", Vector3(2.0, 1.4, -2.2), Vector3(4.4, 1.05, -3.3), 44.0],
+	["corner", Vector3(-1.2, 1.5, 1.2), Vector3(-3.6, 0.75, 3.6), 48.0],
+	["door", Vector3(0.3, 1.45, 1.0), Vector3(0.0, 1.15, 4.8), 48.0],
+	["seat", Vector3(1.0, 1.5, -1.5), Vector3(-0.1, 1.2, -4.6), 48.0],
+	["atelier", Vector3(-1.32, 1.75, 4.25), Vector3(0.0, 1.0, 0.0), 55.0],
 	["mouth", Vector3(0.0, 1.512, 0.42), Vector3(0.0, 1.512, 0.0), 14.0],
 	["mouth34", Vector3(-0.2, 1.512, 0.36), Vector3(0.0, 1.512, 0.0), 14.0],
 ]
@@ -61,6 +72,9 @@ func _init() -> void:
 	RenderingServer.set_default_clear_color(Look.BG)
 	_vp = SubViewport.new()
 	_vp.size = Vector2i(1000, 1250)
+	if OS.has_environment("FL_SIZE"):                   # FL_SIZE=1280x720 for a landscape pane
+		var wh := OS.get_environment("FL_SIZE").split("x")
+		_vp.size = Vector2i(int(wh[0]), int(wh[1]))
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vp.own_world_3d = true
 	root.add_child(_vp)
@@ -137,6 +151,10 @@ func _init() -> void:
 		if fx.has("nossao"): e.ssao_enabled = false
 		if fx.has("noglow"): e.glow_enabled = false
 		if fx.has("nodof"): _cam.attributes = null
+		if fx.has("nohaze"): e.volumetric_fog_enabled = false
+		if fx.has("nosun"): (st["root"] as Node3D).get_node("Sun").visible = false
+		if fx.has("noroomlamps"):
+			for l in st["practicals"]: (l as Light3D).visible = false
 		if fx.has("notaa"): _vp.use_taa = false
 		if fx.has("noprobe"): Look._probe.visible = false
 		if fx.has("noadj"): e.adjustment_enabled = false
@@ -202,8 +220,16 @@ func _init() -> void:
 	process_frame.connect(_tick)
 
 
+var _t_last := 0
+var _times: Array = []
+
+
 func _tick() -> void:
 	_frames += 1
+	var now := Time.get_ticks_usec()
+	if _frames > 6:
+		_times.append(float(now - _t_last) / 1000.0)
+	_t_last = now
 	if _shot >= _list.size():
 		quit(0)
 		return
@@ -215,10 +241,15 @@ func _tick() -> void:
 		Look.mirror_update()
 		Look.focus(_cam.position.distance_to(s[2]))
 	# a few frames for the sky radiance, shadows and TAA to settle
-	if _frames >= 40:
+	if _frames >= (int(OS.get_environment("FL_FRAMES")) if OS.has_environment("FL_FRAMES") else 40):
 		var img := _vp.get_texture().get_image()
 		var path := "%s/look_%s.png" % [_out, s[0]]
 		img.save_png(path)
-		print("LOOK saved ", path)
+		var rid := _vp.get_viewport_rid()
+		_times.sort()
+		print("LOOK median frame %.0f ms" % (float(_times[_times.size() / 2]) if not _times.is_empty() else 0.0))
+		_times = []
+		print("LOOK saved ", path, "  draw calls ", RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+			", triangles ", RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME))
 		_shot += 1
 		_frames = 0

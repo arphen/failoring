@@ -220,6 +220,30 @@ func _init() -> void:
 	var d_land: float = CamViews.fit(1.8, 1.0, 1.8, Look.CAM_FOV)
 	var d_tall: float = CamViews.fit(1.8, 1.0, 0.5, Look.CAM_FOV)
 	_check(d_land > 3.5 and d_tall > d_land, "the fit distance follows the pane: %.1f m wide, %.1f m narrow" % [d_land, d_tall])
+	# the shop leaves her room: nothing stands on the platform, on the runway or in the way of the Showcase, and each body view
+	# reaches far enough back to show her whole
+	var clear := AABB(Vector3(-0.95, 0.02, -0.95), Vector3(1.9, 2.2, 4.9))
+	var intruders := []
+	for n in (sroot.get_node("Furniture") as Node3D).get_children():
+		if n is Node3D and not (n is Light3D):
+			var bb: AABB = Studio.bounds(n)
+			if bb.size != Vector3.ZERO and bb.intersects(clear):
+				intruders.append(n.name)
+	_check(intruders.is_empty(), "nothing stands on the platform or the runway %s" % [intruders])
+	for vw in CamViews.VIEWS:
+		if String(vw["focus"]) != "body":
+			continue
+		var bf: Dictionary = CamViews.focus("body", 1.68, 1.6, Look.CAM_FOV, 1.0)
+		var bdir := (Basis.from_euler(Vector3(float(vw["pitch"]), float(vw["yaw"]), 0.0)) * Vector3.BACK).normalized()
+		var reach := Studio.max_orbit_dist(bf["p"], bdir)
+		_check(reach > 0.93 * float(bf["d"]), "view %s: the room lets the camera back %.2f of %.2f m" % [vw["id"], minf(reach, float(bf["d"])), float(bf["d"])])
+	var House = load("res://studio_house.gd")
+	var post := AABB(Vector3(-0.2, -0.18, 1.8), Vector3(0.4, 1.8, 0.4))
+	_check(House.Life.in_the_way(post, Vector3(0.0, 1.0, 4.0), Vector3(0, 0, -1)), "a thing between the camera and her steps aside")
+	_check(not House.Life.in_the_way(post, Vector3(0.0, 1.0, 4.0), Vector3(1, 0, 0)), "but not when the camera looks elsewhere")
+	_check(not House.Life.in_the_way(post, Vector3(3.0, 1.0, -2.0), Vector3(-0.83, 0, 0.55)), "nor when it stands behind her")
+	for f in ["rug.jpg", "damask.png", "patterns.png", "plates.jpg", "spines.jpg", "labels.jpg", "clock.jpg", "sign.png"]:
+		_check(FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/room/" + f)), "the picture %s is there" % f)
 	for lv in Look.QUALITY_LEVELS:
 		_check((Look.QUALITY[lv] as Dictionary).has_all(["gi", "ssil", "ssr", "dof", "probe"]), "quality %s sets the room's effects" % lv)
 

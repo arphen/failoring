@@ -1,10 +1,10 @@
-# The lived-in part of the atelier (studio.gd places these): an oriental rug, wooden chairs, a desk with a lamp, make-up and a
+# The lived-in part of the atelier (studio.gd places these): an oriental rug, a desk with a lamp, make-up and a
 # lipstick-smeared hand mirror, a tea corner with a steaming kettle, and "dead" mannequins in half-finished garments held
-# with safety pins, tape measures round their necks and customers' names scribbled on tags, plus a half-cut cloth on a
-# table. Look only: nothing here reaches the solver. Same conventions as studio_props.gd (metres, y up, origin on the floor).
+# with safety pins, tape measures round their necks and customers' names scribbled on tags. Look only: nothing here reaches the solver. Same conventions as studio_props.gd (metres, y up, origin on the floor).
 extends RefCounted
 
 const Props = preload("res://studio_props.gd")
+const Kit = preload("res://studio_kit.gd")
 const SMEAR := preload("res://shaders/smear.gdshader")
 
 # the dress form's torso: (half width, height above the form's bottom); the elliptical section is 0.72 as deep as wide
@@ -25,24 +25,20 @@ static func oak(dark := false, axis := Vector3(1, 0, 0)) -> ShaderMaterial:
 static func rug(w: float, d: float, y: float) -> MeshInstance3D:
 	var q := QuadMesh.new()
 	q.size = Vector2(w, d)
-	var m := Props.surf(9, {"col_a": Color("#6b1410"), "col_b": Color("#141a33"), "col_c": Color("#c9b98a"), "dims": Vector2(w, d), "wear": 0.8, "dust": 0.6, "seed": 2.0})
-	return Props.mi(q, m, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0.0, y, 0.0)), false)
+	return Props.mi(q, Kit.decor("rug.jpg", {"rough": 0.97, "spec": 0.1, "pile": 0.08, "fade": 0.3, "shade": 0.62}), Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0.0, y, 0.0)), false)
 
 
-# A wooden chair facing +z (its back at -z).
-static func chair() -> Node3D:
-	var root := Node3D.new()
-	var w := oak(true, Vector3(0, 1, 0))
-	root.add_child(Props.mi(Props.box(Vector3(0.44, 0.04, 0.42)), w, Props.at(Vector3(0.0, 0.45, 0.0))))
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			root.add_child(Props.mi(Props.box(Vector3(0.04, 0.45, 0.04)), w, Props.at(Vector3(sx * 0.19, 0.225, sz * 0.18))))
-		root.add_child(Props.mi(Props.box(Vector3(0.04, 0.48, 0.04)), w, Props.at(Vector3(sx * 0.19, 0.69, -0.18))))
-	root.add_child(Props.mi(Props.box(Vector3(0.42, 0.08, 0.03)), w, Props.at(Vector3(0.0, 0.88, -0.18))))
-	for k in 2:
-		root.add_child(Props.mi(Props.box(Vector3(0.34, 0.05, 0.02)), w, Props.at(Vector3(0.0, 0.68 + 0.09 * float(k), -0.18))))
-	root.add_child(Props.mi(Props.box(Vector3(0.4, 0.02, 0.02)), w, Props.at(Vector3(0.0, 0.2, 0.18))))
-	return root
+# The rug's edge (it has a thickness) and the knotted fringe at its two short ends, lying as it was last kicked.
+static func rug_fringe(b: Kit.Batch, w: float, d: float) -> void:
+	var c := Kit.cloth(0)
+	b.add(Kit.rbox(Vector3(w, 0.0065, d), 0.002), c, Props.at(Vector3(0, 0.0033, 0)), Color("#2a1512"), false)
+	var n := int(d / 0.016)
+	for s in [-1.0, 1.0]:
+		for k in n:
+			var z := -d * 0.5 + (float(k) + 0.5) * d / float(n)
+			var a := 0.35 * sin(z * 7.0 + s) + 0.3 * sin(float(k) * 2.4)
+			var L := 0.06 + 0.012 * sin(float(k) * 1.7)
+			b.add(Kit.rbox(Vector3(L, 0.0035, 0.0055), 0.0015), c, Transform3D(Basis(Vector3.UP, a), Vector3(s * (w * 0.5 + L * 0.46), 0.003, z)), Color("#c9b98e").darkened(0.12 * absf(sin(float(k)))), false)
 
 
 # A desk facing +z with a lamp (and its warm light), make-up and a lipstick-smeared hand mirror on it.
@@ -330,6 +326,11 @@ static func dead_form(kind: String, rng: RandomNumberGenerator) -> Node3D:
 	elif kind == "pants":
 		var waist := Props.mi(cloth_shell([Vector2(0.125, 0.0), Vector2(0.13, 0.03), Vector2(0.135, 0.09), Vector2(0.15, 0.2), Vector2(0.16, 0.3)], 36, 0.03, 4.0, seed_v, 1.0, FORM_DEPTH), mat, Props.at(Vector3(0, y0 + 0.08, 0)))
 		root.add_child(waist)
+		var seat: Array = [Vector2(0.02, -0.03), Vector2(0.1, -0.024)]          # the seat, drawn under the form's end
+		for k in 8:
+			var y := 0.3 * float(k) / 7.0
+			seat.append(Vector2(form_r(maxf(y, 0.03)) * 1.05 + 0.005, y))
+		root.add_child(Props.mi(cloth_shell(seat, 36, 0.02, 4.0, seed_v, 1.0, FORM_DEPTH), mat, Props.at(Vector3(0, y0, 0))))
 		for sx in [-1.0, 1.0]:
 			var leg: Array = []
 			for k in 12:
@@ -342,61 +343,40 @@ static func dead_form(kind: String, rng: RandomNumberGenerator) -> Node3D:
 			var a := -0.55 + 0.22 * float(k)
 			_pin(root, Vector3(sin(a) * 0.14, y0 + 0.37, cos(a) * 0.14 * FORM_DEPTH * 1.2), Vector3(sin(a), 0.4, cos(a)).normalized(), [Color("#d02020"), Color("#e0b020"), Color("#2060d0")][k % 3])
 		root.add_child(tag(Vector3(0.12, y0 + 0.4, 0.13), rng))
-	# the tape measure round the neck, its ends hanging
-	var tape := Props.surf(4, {"col_a": Color("#e8dcb0"), "col_b": Color("#e8dcb0"), "col_c": Color("#2a2a2a"), "scale": 700.0, "pattern": 1, "pat_size": 0.01})
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.064
-	ring.outer_radius = 0.07
-	root.add_child(Props.mi(ring, tape, Props.at(Vector3(0, y0 + 0.715, 0.0)).scaled_local(Vector3(1.2, 0.5, 1.0)), false))
+	# a form's seams (it is covered in panels) and the tape tied round its waist; then the tape measure round the neck, its ends hanging
+	# down the chest
+	var b := Kit.Batch.new()
+	b.base = Props.at(Vector3(0, y0, 0))
+	var grown := 1.075 if kind == "blouse" else 1.0          # over the garment, where there is one
+	var on := func(a: float, y: float, off: float) -> Vector3:
+		var r := form_r(y) + off
+		return Vector3(r * sin(a), y, r * cos(a) * FORM_DEPTH)
+	for k in 8:
+		if kind == "blouse":
+			break
+		var line: Array = []
+		var rr: Array = []
+		for i in 24:
+			line.append(on.call(TAU * float(k) / 8.0 + 0.16 * sin(float(i) * 0.3 + float(k)), 0.02 + 0.67 * float(i) / 23.0, 0.0002))
+			rr.append(0.0011)
+		b.add(Kit.tube(line, rr, 5), Kit.cloth(0), Transform3D.IDENTITY, Color("#6a5a40"), false)
+	if kind == "bare":
+		b.add(Kit.lathe([Vector2(form_r(0.325) + 0.001, 0.325), Vector2(form_r(0.34) + 0.0022, 0.333), Vector2(form_r(0.345) + 0.001, 0.342)], 40, 1.0, FORM_DEPTH), Kit.cloth(0), Transform3D.IDENTITY, Color("#1a1512"), false)
+	var yellow := Color("#dcc05a")
+	var over := func(u: float, v: float) -> Vector3:
+		var a := lerpf(-PI * 0.86, PI * 0.86, v)
+		return on.call(a + PI, 0.698 + 0.016 * (u - 0.5) + 0.012 * cos(a), 0.006)
+	b.add(Kit.sheet(1, 40, over, Vector3(0, 1, 0)), Kit.enamel(), Transform3D.IDENTITY, yellow, false)
 	for s in [-1.0, 1.0]:
-		root.add_child(Props.mi(Props.box(Vector3(0.016, 0.34 + 0.08 * s, 0.0012)), tape, Transform3D(Basis(Vector3.FORWARD, deg_to_rad(5.0 * s)), Vector3(s * 0.04, y0 + 0.58, 0.075)), false))
+		var drop: float = 0.33 + 0.07 * s
+		var end := func(u: float, v: float) -> Vector3:
+			var y := 0.705 - drop * v
+			var a: float = s * lerpf(0.46, 0.3, smoothstep(0.0, 0.5, v)) + (u - 0.5) * 0.017 / maxf(form_r(y), 0.04)
+			var p: Vector3 = on.call(a, y, 0.0)
+			return Vector3(p.x * grown, y, p.z * grown + 0.005 + 0.004 * sin(v * 9.0) * v)
+		b.add(Kit.sheet(1, 34, end, Vector3.BACK), Kit.enamel(), Transform3D.IDENTITY, yellow, false)
+		for k in 24:
+			var p: Vector3 = end.call(0.8, (float(k) + 0.5) / 24.0)
+			b.add(Kit.rbox(Vector3(0.007 if k % 5 else 0.012, 0.0012, 0.0006), 0.0002), Kit.enamel(), Props.at(p + Vector3(0, 0, 0.0011)), Color("#1c1610"), false)
+	root.add_child(b.build("Dressing"))
 	return root
-
-
-# A cloth cut part-way across a table: it lies flat on the top, one edge hangs over, chalk lines mark the cut. The origin is
-# at the table top's centre; w along x, d along z.
-static func half_cut_cloth(w: float, d: float, hang: float, hex: String, seed_v: float) -> MeshInstance3D:
-	var nx := 44
-	var nz := 30
-	var v := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var uv := PackedVector2Array()
-	var droop_from := d * 0.5 - 0.06
-	for j in nz + 1:
-		var t := float(j) / float(nz)
-		var z0 := -d * 0.5 + t * (d + hang * 0.6)
-		var y0 := 0.0
-		var z := z0
-		if z0 > droop_from:
-			var s := (z0 - droop_from) / maxf(hang * 0.6 + 0.06, 0.001)       # 0..1 round the edge and down
-			var ang := clampf(s * PI * 0.5, 0.0, PI * 0.5)
-			var rr := hang * 0.32
-			z = droop_from + sin(ang) * rr + maxf(s - 1.0, 0.0) * 0.1
-			y0 = -(1.0 - cos(ang)) * rr - maxf(s - 0.5, 0.0) * hang * 0.8
-		for i in nx + 1:
-			var x := -w * 0.5 + w * float(i) / float(nx)
-			var wr := 0.012 * sin(x * 11.0 + seed_v) * sin(z0 * 7.0 + seed_v * 1.7) + 0.006 * sin(x * 29.0 + z0 * 13.0)
-			v.append(Vector3(x, y0 + 0.004 + wr, z))
-			uv.append(Vector2(x, z0))
-	for j in nz:
-		for i in nx:
-			var a := j * (nx + 1) + i
-			var b := a + nx + 1
-			idx.append_array([a, b, a + 1, a + 1, b, b + 1])
-	var n := PackedVector3Array()
-	n.resize(v.size())
-	for t in range(0, idx.size(), 3):
-		var fn := (v[idx[t + 1]] - v[idx[t]]).cross(v[idx[t + 2]] - v[idx[t]])
-		for k in 3:
-			n[idx[t + k]] += fn
-	var up := 0.0
-	for i in n.size():
-		n[i] = n[i].normalized()
-		up += n[i].y
-	if up < 0.0:
-		for i in n.size():
-			n[i] = -n[i]
-	var mesh := Props.finish(v, n, idx)
-	var m := Props.world_surf(4, {"col_a": Color(hex), "col_b": Color(hex).lightened(0.2), "col_c": Color(hex).darkened(0.4), "scale": 300.0, "pattern": 0, "dust": 0.5, "sheen": 0.3})
-	var node := Props.mi(mesh, m, Transform3D.IDENTITY, false)
-	return node
