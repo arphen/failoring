@@ -16,6 +16,7 @@ add_library(cloth_core STATIC
   cloth_core/src/cloth_vbd.cpp
   cloth_core/src/linear_ext.cpp
   cloth_core/src/cloth_contact_al.cpp
+  cloth_core/src/cloth_amg.cpp
   cloth_core/src/cloth_gpu_model.cpp
   cloth_core/src/mesher.cpp
   cloth_core/src/material.cpp
@@ -77,7 +78,7 @@ set(FL_YARNS_PATH "${CMAKE_SOURCE_DIR}/materials/yarns.json")
 set(FL_PATTERNS_DIR "${CMAKE_SOURCE_DIR}/patterns")
 set(FL_OUT_DIR "${CMAKE_SOURCE_DIR}/out")
 
-foreach(t test_basics test_cantilever test_drape test_garment test_sdf_grid test_soft_skin test_barrier test_passthrough test_layers test_skin_barrier test_wedge test_static test_friction test_intrinsic)
+foreach(t test_basics test_cantilever test_drape test_garment test_sdf_grid test_soft_skin test_barrier test_passthrough test_layers test_skin_barrier test_wedge test_static test_friction test_intrinsic test_sleep)
   add_executable(${t} cloth_core/tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE cloth_core)
   target_compile_definitions(${t} PRIVATE FL_MATERIALS_PATH="${FL_MATERIALS_PATH}" FL_OUT_DIR="${FL_OUT_DIR}")
@@ -203,6 +204,14 @@ if(FL_BENCH)
   target_compile_definitions(bench_native PRIVATE FL_MATERIALS_PATH="${FL_MATERIALS_PATH}")
   add_executable(bench_bake cloth_core/tests/bench_bake.cpp)
   target_link_libraries(bench_bake PRIVATE cloth_core)
+  # rest stability (docs/RESEARCH_RESULTS_SOLVER.md, change 1): step size, excursion and time-to-rest of the Newton and fast policies
+  add_executable(bench_rest cloth_core/tests/bench_rest.cpp)
+  target_link_libraries(bench_rest PRIVATE cloth_core)
+  target_compile_definitions(bench_rest PRIVATE FL_MATERIALS_PATH="${FL_MATERIALS_PATH}")
+  # bending audit: the Peirce cantilever against the mesh size, in the regime garments live in (docs/REST_HANDOFF.md)
+  add_executable(bench_peirce cloth_core/tests/bench_peirce.cpp)
+  target_link_libraries(bench_peirce PRIVATE cloth_core)
+  target_compile_definitions(bench_peirce PRIVATE FL_MATERIALS_PATH="${FL_MATERIALS_PATH}")
 endif()
 
 # yarn mode: builds a piece of crochet one hook action at a time and writes PNG views (docs/YARN_MODE_PLAN.md, phase Y2)

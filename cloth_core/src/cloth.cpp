@@ -287,6 +287,7 @@ void ClothSolver::driveVertices(const std::vector<int>& verts, const std::vector
         const size_t v = static_cast<size_t>(verts[k]);
         const Vec3 old = x_.at(v);
         x_[v] = targets[k];
+        if (length(targets[k] - old) > Real(0.5) * p_.sleepStep) wake();   // a drag moves the cloth: it does not sleep (SolverParams::sleepStep)
         if (finalized_) {
             xPrev_[v] = targets[k];
             v_[v] = (targets[k] - old) * inv;
@@ -315,6 +316,7 @@ void ClothSolver::pinVertex(int v, bool pinned) {
 }
 
 void ClothSolver::setVertexPosition(int v, const Vec3& p) {
+    if (length(p - x_.at(static_cast<size_t>(v))) > Real(0.5) * p_.sleepStep) wake();
     x_.at(static_cast<size_t>(v)) = p;
     if (finalized_) {
         xPrev_[v] = p;
@@ -553,6 +555,23 @@ void ClothSolver::finalize() {
     hash_.stamp.assign(tris_.size(), 0);
     hash_.stampId = 0;
 
+    // Characteristic per-vertex elastic diagonal stiffness (trace/3, N/m) for elastic-scaled contactAL.
+    vertStiff_.assign(N, 0);
+    for (const TriC& c : triC_) {
+        const Real bu[3] = {-(c.a + c.c), c.a, c.c};
+        const Real bv[3] = {-(c.b + c.d), c.b, c.d};
+        const int idx[3] = {c.i0, c.i1, c.i2};
+        const Real ku = 1.0 / c.alphaU, kv = 1.0 / c.alphaV, ks = 1.0 / c.alphaS;
+        for (int a = 0; a < 3; ++a)
+            vertStiff_[idx[a]] += (ku * bu[a] * bu[a] + kv * bv[a] * bv[a] + ks * (bu[a] * bu[a] + bv[a] * bv[a])) / 3.0;
+    }
+    for (const SeamC& s : seamC_) {
+        const Real k = 1.0 / s.alpha;
+        const Real w3[3] = {1.0, -(1 - s.t), -s.t};
+        const int idx[3] = {s.a, s.b0, s.b1};
+        for (int a = 0; a < 3; ++a) vertStiff_[idx[a]] += k * w3[a] * w3[a];
+    }
+
     if (patternValid_) bindBlockSlots();  // re-finalize after a topology-preserving edit: keep the symbolic factorisation
     else buildBlockPattern();
     vbdReady_ = false;  // VBD adjacency and colouring follow the elements
@@ -749,13 +768,29 @@ void ClothSolver::solveSelfCollision() {
             x_[tr[0]] -= n * (cp.u * wa * lam);
             x_[tr[1]] -= n * (cp.v * wb * lam);
             x_[tr[2]] -= n * (cp.w * wc * lam);
+            if (p_.selfFriction > 0) {
+                // Coulomb friction between the layers (position based, as in solveBody mode 0): the relative tangential motion of the
+                // vertex and the contact point over this substep is cut down to what the push (|amount|) lets slide, mu * |amount|.
+                const Vec3 dp = x_[i] - xPrev_[i];
+                const Vec3 dq = (x_[tr[0]] - xPrev_[tr[0]]) * cp.u + (x_[tr[1]] - xPrev_[tr[1]]) * cp.v + (x_[tr[2]] - xPrev_[tr[2]]) * cp.w;
+                Vec3 rel = dp - dq;
+                rel = rel - n * dot(rel, n);
+                const Real rl = length(rel);
+                if (rl > 1e-14) {
+                    const Real k = std::min(Real(1), p_.selfFriction * std::fabs(amount) / rl) / denom;
+                    x_[i] -= rel * (wp * k);
+                    x_[tr[0]] += rel * (cp.u * wa * k);
+                    x_[tr[1]] += rel * (cp.v * wb * k);
+                    x_[tr[2]] += rel * (cp.w * wc * k);
+                }
+            }
         }
     }
 }
 
 void ClothSolver::step() {
     if (!finalized_) finalize();
-    if (p_.integrator == Integrator::Implicit) stepImplicit();
+    if (p_.integrator == Integrator::Implicit) { stepImplicit(); restUpdate(); }
     else if (p_.integrator == Integrator::VBD) stepVBD();
     else stepXpbd();
 }

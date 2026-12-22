@@ -18,7 +18,6 @@ GpuModel ClothSolver::gpuModel() {
     auto no = [&](const char* why) { if (m.unsupported.empty()) m.unsupported = why; };
     if (p_.integrator != Integrator::Implicit) no("integrator is not implicit");
     if (p_.barrierContact) no("barrier contact");
-    if (p_.contactAL) no("contact multipliers (contactAL)");
     if (skinOn()) no("compliant skin");
     if (p_.bodyFrictionMode == 0) no("body friction mode 0 (after the solve)");
     if (!extraCouple_.empty()) no("contact couplings in the Hessian pattern");
@@ -86,10 +85,12 @@ GpuModel ClothSolver::gpuModel() {
 
     // strain-limit edges, in the colour order the CPU projects them (buildStrainEdges)
     buildStrainEdges();
+    m.knit.assign(N, 0.0f);
+    for (int i = 0; i < N; ++i) m.knit[i] = (knitVertex_.size() == static_cast<size_t>(N) && knitVertex_[i]) ? 1.0f : 0.0f;
     for (const SlEdge& e : slEdges_) {
         m.edgeA.push_back(e.a);
         m.edgeB.push_back(e.b);
-        m.edgeL0.push_back(static_cast<float>(e.l0));
+        m.edgeL0.push_back(static_cast<float>(strainEdgeMax(e) / (1 + p_.strainLimit)));   // the kernel multiplies by 1 + strainLimit
     }
     m.colStart = slColStart_;
 
@@ -105,7 +106,39 @@ GpuModel ClothSolver::gpuModel() {
     for (size_t k = 0; k < nc.size(); ++k) m.ncTri[k] = nc[k].second;
     m.hashCell = static_cast<float>(hash_.cell);
     m.hashTable = static_cast<int>(hash_.table);
+    m.vertStiff.resize(N);
+    for (int i = 0; i < N; ++i) m.vertStiff[i] = static_cast<size_t>(i) < vertStiff_.size() ? static_cast<float>(vertStiff_[i]) : 0.0f;
+    if (p_.cgAmgMode > 0 && N >= 200) {
+        buildAmg();
+        m.amgNc = amg_.nc;
+        m.amgCNnz = amg_.cNnz;
+        m.amgPCol = amg_.pCol;
+        m.amgPW.resize(amg_.pW.size());
+        for (size_t i = 0; i < amg_.pW.size(); ++i) m.amgPW[i] = static_cast<float>(amg_.pW[i]);
+        m.amgRStart = amg_.rStart;
+        m.amgRFine = amg_.rFine;
+        m.amgRW.resize(amg_.rW.size());
+        for (size_t i = 0; i < amg_.rW.size(); ++i) m.amgRW[i] = static_cast<float>(amg_.rW[i]);
+        m.amgCRowStart = amg_.cRowStart;
+        m.amgCCol = amg_.cCol;
+        m.amgCDiag = amg_.cDiag;
+        m.amgCBlkStart = amg_.cBlkStart;
+        m.amgCBlkFine = amg_.cBlkFine;
+        m.amgCBlkRow = amg_.cBlkRow;
+        m.amgCBlkCol = amg_.cBlkCol;
+        m.amgCBlkW.resize(amg_.cBlkW.size());
+        for (size_t i = 0; i < amg_.cBlkW.size(); ++i) m.amgCBlkW[i] = static_cast<float>(amg_.cBlkW[i]);
+    }
     return m;
+}
+
+void ClothSolver::gpuAlState(std::vector<Real>& lam) const {
+    const size_t N = x_.size();
+    lam = alLambda_.size() == N ? alLambda_ : std::vector<Real>(N, 0.0);
+}
+
+void ClothSolver::setGpuAlState(const std::vector<Real>& lam) {
+    alLambda_ = lam;
 }
 
 void ClothSolver::gpuState(std::vector<Vec3>& x, std::vector<Vec3>& v, std::vector<Real>& force, std::vector<Real>& phi,
@@ -126,10 +159,14 @@ void ClothSolver::gpuEndFrame(const std::vector<Vec3>& x, const std::vector<Vec3
     rigidForce_ = force;
     contactPhi_ = phi;
     contactN_ = normal;
-    const int S = std::max(1, p_.substeps);
+    gpuClearance_ = 1e30;
+    for (size_t i = 0; i < phi.size() && i < radius_.size(); ++i)
+        if (phi[i] < 1e29) gpuClearance_ = std::min(gpuClearance_, phi[i] + radius_[i]);   // phi is the distance minus the vertex radius
+    const int S = gpuFrameSubsteps_;
     substepsDone_ += S;
     newtonIterations_ += S;
     ++frame_;
+    restUpdate();
 }
 
 Real ClothSolver::pointSeamScaleNow() const {

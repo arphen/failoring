@@ -305,3 +305,43 @@ Plus a box prop (rests on it, carried 0.4 m up, nothing inside) and the tiered s
 thousand vertices (about 2700 dispatches of ~7 us), so small garments are not faster than the CPU; Photo-size
 garments are about 3x faster than the CPU fast solve and about 45x faster than the CPU's default Newton solve at Photo
 quality (1.5 s/frame for the tiered skirt).
+
+
+## Persistent kernels, fusion and frozen frames (2026-10-30)
+
+On the M3 a GPU dispatch of this solver's small kernels costs 5-11 us whatever it computes (the launch, the barrier before it and the
+reductions inside it): the CG was 200 of the ~280 dispatches of a substep. Native-Metal Godot 4.7.2 does not change the solver frame
+(10.5 ms against 10.5 on the Preview skirt; its gain is in submit overhead, 240 against 2683 ms for 1000 frames of 30 trivial
+dispatches). What worked: a workgroup of 1024 threads that runs the whole CG loop (`cgAll`), the line search (`lsAll`) and the strain
+colour passes (`strainAll`) with barriers; fused `pre` / `vertexInit` / `post`; a CG tolerance of 1e-4; skipping frames of a cloth that
+has slept for a second. A single workgroup is one core: the CG loses above about 1000 vertices (1078: 15 ms against 13), so large meshes keep
+the multi-dispatch CG (Photo, 2878 vertices: 26 ms, 2230 dispatches, CG-bound). Numbers, the equivalence check (`gpu_persist_check`, with a
+float noise floor) and the failures on the way (a missing barrier made the first line search non-deterministic): `docs/REST_HANDOFF.md`, "Step 5".
+
+
+## Walking frames spend the bake's time on Newton iterations; the knit clamp and the velocity filter (2026-10-31)
+
+While the body moves, `set_body_positions` (the distance-field bake, 82-120 ms) is prefetched beside the solver step, so a frame lasts
+max(bake, step). `SolverParams::movingSubsteps` / `newtonIterationsMoving` (`plan_loader.gd`: 2 x 8, 2 x 12 on the self-colliding tiers, up to
+3500 vertices, full CG) therefore cost nothing visible: walk flutter falls to the exact solver's level (tee 0.52 -> 0.13 mm); the step
+goes 13 -> 25 ms on Preview and 57 -> 75 ms on Photo. Two substeps are wrong for a still body (the cloth drifts), so the policy follows body
+motion (`colliderMotion`). A CG that stops early in the later iterations is free on Preview and wrong on Photo. The strain pass of a knit
+(100 % limit) is a hard clamp after one linearised solve; counted in the velocity the solve leaves, it fed a 2-cycle of 10-25 mm per substep at
+the tee's neck. Kernel `saveU0` (before the strain pass) and the `KNIT` per-vertex buffer give knit vertices the pre-clamp solve as the
+contact velocity filter's reference (`cvfKnit`); woven vertices keep the clamp's velocity (their 3 % limit damps). Details and numbers:
+`docs/REST_HANDOFF.md`, "Step 7".
+
+
+## The body bake on the GPU (2026-10-31)
+
+`gdextension/src/gpu_bake_kernels.inc`: the distance grid of a posed body in the layout the solver kernels read, 5.5 ms against the CPU's 123 ms. Distances come from
+splatting: a thread per visible triangle writes its exact distance to the fine samples in the rounded box of reach `band + 1.5 sqrt(3) h + h/4` around it with
+`atomicMin` on the bits of the squared distance (non-negative floats order like ints), skipping samples a nearer triangle already holds (the plane distance is a lower
+bound); a sample within reach of the skin ends up with the exact distance to its nearest triangle, so no propagation and no approximation (the CPU's Dial queue is
+the approximate and the serial part). Signs are winding numbers along +x rows (crossings appended with an atomic counter per row, the sample sums the signs beyond
+it), so overlapping parts of a body (arm on torso) stay correct; the buried skin that the CPU leaves out of the distances is found with the same ray through
+`atomicExchange` linked lists over a 4 mm (y, z) grid, with no sort. The coarse level seeds exact distances, keeps the nearest triangle's id, and floods with
+exact distances to the carried triangles (jump flooding, steps n/2 ... 1 and 1 again). Edge functions of the ray test are antisymmetric in the vertex order in float
+too, so two triangles sharing an edge agree on which one a ray near it hits. Metal's fast-math makes infinity unsafe: empty is 1e30. Judge a baked field against a
+brute-force distance, not against the CPU's grid (itself approximate, and its lattice sits at another phase). Numbers: `docs/REST_HANDOFF.md`, "Step 8".
+

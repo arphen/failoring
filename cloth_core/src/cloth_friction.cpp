@@ -31,7 +31,10 @@ void ClothSolver::frictionLag(bool skin) {
         if (alOn_ && alLambda_.size() == static_cast<size_t>(N)) lam += alLambda_[i];  // K2: the smooth multiplier
         else if (rigidForce_.size() == static_cast<size_t>(N) && rigidForce_[i] > 0) lam += rigidForce_[i];
         if (skin && skinK_[i] > 0 && skinPhi_[i] < 0) lam += skinK_[i] * (-skinPhi_[i]);
-        fricLam_[i] = (w_[i] != 0 && contactPhi_[i] < 1e29) ? lam * muK_[i] : 0.0;  // mu * lambda (N)
+        Real now = (w_[i] != 0 && contactPhi_[i] < 1e29) ? lam * muK_[i] : 0.0;  // mu * lambda (N)
+        if (sleeping_) now *= p_.sleepGrip;
+        if (relaxing()) now = 0;   // sewing without momentum: the pieces slide on the skin (SolverParams::relaxFrames)
+        fricLam_[i] = now;
         fricN_[i] = contactN_[i];
     }
 }
@@ -43,18 +46,18 @@ Vec3 ClothSolver::frictionSlip(int i, Real invS) const {
     return u - n * dot(u, n);
 }
 
-Real ClothSolver::frictionEnergy(Real h) const {
+Real ClothSolver::frictionEnergy(Real h, int substeps) const {
     if (fricLam_.size() != x_.size() || fricOn_.size() != x_.size()) return 0;
-    const Real eps = p_.frictionSlipVelocity * h, invS = Real(1) / std::max(1, p_.substeps);
+    const Real eps = p_.frictionSlipVelocity * h, invS = Real(1) / std::max(1, substeps > 0 ? substeps : p_.substeps);
     Real E = 0;
     for (size_t i = 0; i < x_.size(); ++i)
         if (fricOn_[i]) E += fricLam_[i] * f0(length(frictionSlip(static_cast<int>(i), invS)), eps);
     return E;
 }
 
-void ClothSolver::assembleFriction(Real h, bool skin) {
+void ClothSolver::assembleFriction(Real h, bool skin, int substeps) {
     if (fricLam_.size() != x_.size()) return;
-    const Real eps = p_.frictionSlipVelocity * h, invS = Real(1) / std::max(1, p_.substeps);
+    const Real eps = p_.frictionSlipVelocity * h, invS = Real(1) / std::max(1, substeps > 0 ? substeps : p_.substeps);
     fricOn_.assign(x_.size(), 0);
     for (size_t k = 0; k < x_.size(); ++k) {
         if (fricLam_[k] <= 0) continue;

@@ -131,7 +131,40 @@ void ClothSolver::bindBlockSlots() {
     }
 }
 
-void ClothSolver::assembleEnergy(Real seamScale) {
+void ClothSolver::recordSubstepConstraints() {
+    if (p_.stretchDamping > 0 || p_.shearDamping > 0) {
+        triC0_.resize(triC_.size());
+        for (size_t t = 0; t < triC_.size(); ++t) {
+            const TriC& c = triC_[t];
+            const Vec3 d1 = x_[c.i1] - x_[c.i0], d2 = x_[c.i2] - x_[c.i0];
+            const Vec3 wu = d1 * c.a + d2 * c.c;
+            const Vec3 wv = d1 * c.b + d2 * c.d;
+            triC0_[t] = Vec3(length(wu) - 1, length(wv) - 1, dot(wu, wv));
+        }
+    }
+    if (p_.bendDamping > 0) {
+        bendC0_.resize(bendC_.size());
+        for (size_t k = 0; k < bendC_.size(); ++k) {
+            const BendC& b = bendC_[k];
+            if (b.rest == 0) {
+                const Real th = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], nullptr);
+                bendC0_[k] = th >= 0 ? th : Real(0);
+            } else {
+                Real ths = 0;
+                bendC0_[k] = detail::hingeAngleSigned(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], ths, nullptr) ? (ths - b.rest) : Real(0);
+            }
+        }
+    }
+    if (p_.seamDamping > 0) {
+        seamD0_.resize(seamC_.size());
+        for (size_t k = 0; k < seamC_.size(); ++k) {
+            const SeamC& s = seamC_[k];
+            seamD0_[k] = x_[s.a] - (x_[s.b0] * (1 - s.t) + x_[s.b1] * s.t);
+        }
+    }
+}
+
+void ClothSolver::assembleEnergy(Real seamScale, Real h) {
     std::fill(grad_.begin(), grad_.end(), Vec3(0, 0, 0));
     for (Mat3& m : K_.val) m.setZero();
 
@@ -140,6 +173,16 @@ void ClothSolver::assembleEnergy(Real seamScale) {
         for (int a = 0; a < n; ++a)
             for (int b = 0; b < n; ++b) K_.val[slot[a * n + b]].addOuter(g[a], g[b], kappa);
     };
+
+    const bool dampOk = h > 0 && !relaxing();
+    const bool dampStretch = dampOk && p_.stretchDamping > 0 && triC0_.size() == triC_.size();
+    const bool dampShear = dampOk && p_.shearDamping > 0 && triC0_.size() == triC_.size();
+    const bool dampBend = dampOk && p_.bendDamping > 0 && bendC0_.size() == bendC_.size();
+    const bool dampSeam = dampOk && p_.seamDamping > 0 && seamD0_.size() == seamC_.size();
+    const Real dStretchF = dampStretch ? (p_.stretchDamping / h) : Real(0);
+    const Real dShearF = dampShear ? (p_.shearDamping / h) : Real(0);
+    const Real dBendF = dampBend ? (p_.bendDamping / h) : Real(0);
+    const Real dSeamF = dampSeam ? (p_.seamDamping / h) : Real(0);
 
     // Tension stiffness: the exact Hessian of 1/2 kappa C^2 with C = |w| - 1 also has the term
     // kappa C / |w| * beta_a beta_b (I - n n^T), positive semi-definite while the yarn direction is stretched
@@ -156,7 +199,8 @@ void ClothSolver::assembleEnergy(Real seamScale) {
                 B.addOuter(nrm, nrm, -f);
             }
     };
-    for (const TriC& c : triC_) {
+    for (size_t ti = 0; ti < triC_.size(); ++ti) {
+        const TriC& c = triC_[ti];
         const int idx[3] = {c.i0, c.i1, c.i2};
         const Vec3 &x0 = x_[c.i0], &x1 = x_[c.i1], &x2 = x_[c.i2];
         const Vec3 d1 = x1 - x0, d2 = x2 - x0;
@@ -167,17 +211,21 @@ void ClothSolver::assembleEnergy(Real seamScale) {
             const Vec3 nu = wu / lu;
             const Vec3 g[3] = {-(nu * c.a + nu * c.c), nu * c.a, nu * c.c};
             const Real C = lu - 1;
+            const Real kv = dampStretch ? (dStretchF / c.alphaU) : Real(0);
+            const Real fv = dampStretch ? kv * (C - triC0_[ti].x) : Real(0);
             if (c.lockU > 0 && C > c.lockU) {  // J-curve: stiff above the lock strain (crochet plan 2.3)
-                // add(..., dedc/kappa, kappa) keeps the locked branch in the same form as the plain path: the
-                // gradient is g * (kappa * (dedc/kappa)) = g * dedc exactly (kappa * (dedc/kappa) = dedc), and
-                // kappa is the Gauss-Newton Hessian factor r*k.
                 const detail::JCurveStretch jc = detail::jCurveStretch(C, 1.0 / c.alphaU, c.lockU, c.ratio);
-                add(3, idx, c.slot, g, jc.dedc / jc.kappa, jc.kappa);
-                // The tension Hessian term uses dE/dC (the locked slope) in place of the plain C/alphaU.
+                const Real kt = jc.kappa + kv;
+                add(3, idx, c.slot, g, (jc.dedc + fv) / kt, kt);
                 if (tension) { const Real beta[3] = {-(c.a + c.c), c.a, c.c}; addTension(c.slot, beta, nu, jc.dedc / lu); }
             } else {
-                // unlocked arithmetic, unchanged from before T1.4 (lockU = 0 keeps every old material on this path)
-                add(3, idx, c.slot, g, C, (C < 0 ? c.comp : 1.0) / c.alphaU);
+                const Real ke = (C < 0 ? c.comp : 1.0) / c.alphaU;
+                if (dampStretch) {
+                    const Real kt = ke + kv;
+                    add(3, idx, c.slot, g, (ke * C + fv) / kt, kt);
+                } else {
+                    add(3, idx, c.slot, g, C, ke);
+                }
                 if (tension && C > 0) { const Real beta[3] = {-(c.a + c.c), c.a, c.c}; addTension(c.slot, beta, nu, C / (c.alphaU * lu)); }
             }
         }
@@ -185,13 +233,21 @@ void ClothSolver::assembleEnergy(Real seamScale) {
             const Vec3 nv = wv / lv;
             const Vec3 g[3] = {-(nv * c.b + nv * c.d), nv * c.b, nv * c.d};
             const Real C = lv - 1;
+            const Real kv = dampStretch ? (dStretchF / c.alphaV) : Real(0);
+            const Real fv = dampStretch ? kv * (C - triC0_[ti].y) : Real(0);
             if (c.lockV > 0 && C > c.lockV) {  // J-curve: stiff above the lock strain (crochet plan 2.3)
                 const detail::JCurveStretch jc = detail::jCurveStretch(C, 1.0 / c.alphaV, c.lockV, c.ratio);
-                add(3, idx, c.slot, g, jc.dedc / jc.kappa, jc.kappa);  // gradient g * dedc; Hessian kappa*g g^T
+                const Real kt = jc.kappa + kv;
+                add(3, idx, c.slot, g, (jc.dedc + fv) / kt, kt);
                 if (tension) { const Real beta[3] = {-(c.b + c.d), c.b, c.d}; addTension(c.slot, beta, nv, jc.dedc / lv); }
             } else {
-                // unlocked arithmetic, unchanged from before T1.4 (lockV = 0 keeps every old material on this path)
-                add(3, idx, c.slot, g, C, (C < 0 ? c.comp : 1.0) / c.alphaV);
+                const Real ke = (C < 0 ? c.comp : 1.0) / c.alphaV;
+                if (dampStretch) {
+                    const Real kt = ke + kv;
+                    add(3, idx, c.slot, g, (ke * C + fv) / kt, kt);
+                } else {
+                    add(3, idx, c.slot, g, C, ke);
+                }
                 if (tension && C > 0) { const Real beta[3] = {-(c.b + c.d), c.b, c.d}; addTension(c.slot, beta, nv, C / (c.alphaV * lv)); }
             }
         }
@@ -199,41 +255,100 @@ void ClothSolver::assembleEnergy(Real seamScale) {
             const Vec3 g1 = wv * c.a + wu * c.b;
             const Vec3 g2 = wv * c.c + wu * c.d;
             const Vec3 g[3] = {-(g1 + g2), g1, g2};
-            add(3, idx, c.slot, g, dot(wu, wv), 1.0 / c.alphaS);
+            const Real Cs = dot(wu, wv);
+            const Real ke = 1.0 / c.alphaS;
+            const Real kv = dampShear ? (dShearF * ke) : Real(0);
+            const Real fv = dampShear ? kv * (Cs - triC0_[ti].z) : Real(0);
+            if (dampShear) {
+                const Real kt = ke + kv;
+                add(3, idx, c.slot, g, (ke * Cs + fv) / kt, kt);
+            } else {
+                add(3, idx, c.slot, g, Cs, ke);
+            }
         }
     }
-    for (const BendC& b : bendC_) {
+    for (size_t bi = 0; bi < bendC_.size(); ++bi) {
+        const BendC& b = bendC_[bi];
         Vec3 g[4];
+        Real C = 0;
         if (b.rest == 0) {  // no rest angle: the unsigned positional angle, unchanged from before T1.3
             const Real theta = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], g);
             if (theta < 0) continue;
-            add(4, b.i, b.slot, g, theta, 1.0 / b.alpha);
+            C = theta;
         } else {  // signed hinge with a rest angle (crochet plan 2.2): C = theta_s - rest, same Gauss-Newton form
             Real ths = 0;
             if (!detail::hingeAngleSigned(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], ths, g)) continue;
-            add(4, b.i, b.slot, g, ths - b.rest, 1.0 / b.alpha);
+            C = ths - b.rest;
+        }
+        const Real ke = 1.0 / b.alpha;
+        if (dampBend) {
+            const Real kv = dBendF * ke;
+            const Real kt = ke + kv;
+            add(4, b.i, b.slot, g, (ke * C + kv * (C - bendC0_[bi])) / kt, kt);
+        } else {
+            add(4, b.i, b.slot, g, C, ke);
         }
     }
-    for (const SeamC& s : seamC_) {
+    const Real huber = p_.seamHuberDelta;
+    for (size_t si = 0; si < seamC_.size(); ++si) {
+        const SeamC& s = seamC_[si];
         const Vec3 target = x_[s.b0] * (1 - s.t) + x_[s.b1] * s.t;
         const Vec3 d = x_[s.a] - target;
         const Real k = seamScaleOf(s, seamScale) / s.alpha;
-        // energy 0.5*k*|d|^2 is exactly quadratic: gradient k*d*w_a, Hessian k*w_a*w_b*I (no rank-1 approximation)
         const Real w[3] = {1.0, -(1 - s.t), -s.t};
         const int idx[3] = {s.a, s.b0, s.b1};
-        for (int a = 0; a < 3; ++a) {
-            grad_[idx[a]] += d * (k * w[a]);
-            for (int b = 0; b < 3; ++b) K_.val[s.slot[a * 3 + b]].addDiag(k * w[a] * w[b]);
+        if (huber > 0) {
+            // Pseudo-Huber seam energy: E = k * delta^2 * (sqrt(1 + |d|^2 / delta^2) - 1)
+            const Real d2 = length2(d), invDel2 = 1.0 / (huber * huber);
+            const Real sc = std::sqrt(1.0 + d2 * invDel2);
+            const Real keff = k / sc;
+            const Real outerCoef = -keff * invDel2 / (sc * sc);
+            const Real kv = dampSeam ? dSeamF * (k / std::sqrt(1.0 + length2(seamD0_[si]) * invDel2)) : Real(0);
+            const Vec3 fd = d * keff + (dampSeam ? (d - seamD0_[si]) * kv : Vec3(0, 0, 0));
+            const Real kdiag = keff + kv;
+            for (int a = 0; a < 3; ++a) {
+                grad_[idx[a]] += fd * w[a];
+                for (int b = 0; b < 3; ++b) {
+                    const Real ww = w[a] * w[b];
+                    Mat3& B = K_.val[s.slot[a * 3 + b]];
+                    B.addDiag(kdiag * ww);
+                    B.addOuter(d, d, outerCoef * ww);
+                }
+            }
+        } else if (dampSeam) {
+            const Real kv = dSeamF * k;
+            const Vec3 fd = d * k + (d - seamD0_[si]) * kv;
+            const Real kt = k + kv;
+            for (int a = 0; a < 3; ++a) {
+                grad_[idx[a]] += fd * w[a];
+                for (int b = 0; b < 3; ++b) K_.val[s.slot[a * 3 + b]].addDiag(kt * w[a] * w[b]);
+            }
+        } else {
+            // energy 0.5*k*|d|^2 is exactly quadratic: gradient k*d*w_a, Hessian k*w_a*w_b*I (no rank-1 approximation)
+            for (int a = 0; a < 3; ++a) {
+                grad_[idx[a]] += d * (k * w[a]);
+                for (int b = 0; b < 3; ++b) K_.val[s.slot[a * 3 + b]].addDiag(k * w[a] * w[b]);
+            }
         }
     }
 }
 
-Real ClothSolver::variationalEnergy(Real invH2, Real seamScale) const {
+Real ClothSolver::variationalEnergy(Real invH2, Real seamScale, Real h) const {
     const int N = vertexCount();
     Real E = 0;
     for (int i = 0; i < N; ++i)
         if (w_[i] != 0) E += 0.5 * mass_[i] * invH2 * length2(x_[i] - xTilde_[i]);
-    for (const TriC& c : triC_) {
+    const bool dampOk = h > 0 && !relaxing();
+    const bool dampStretch = dampOk && p_.stretchDamping > 0 && triC0_.size() == triC_.size();
+    const bool dampShear = dampOk && p_.shearDamping > 0 && triC0_.size() == triC_.size();
+    const bool dampBend = dampOk && p_.bendDamping > 0 && bendC0_.size() == bendC_.size();
+    const bool dampSeam = dampOk && p_.seamDamping > 0 && seamD0_.size() == seamC_.size();
+    const Real dStretchF = dampStretch ? (p_.stretchDamping / h) : Real(0);
+    const Real dShearF = dampShear ? (p_.shearDamping / h) : Real(0);
+    const Real dBendF = dampBend ? (p_.bendDamping / h) : Real(0);
+    const Real dSeamF = dampSeam ? (p_.seamDamping / h) : Real(0);
+    for (size_t ti = 0; ti < triC_.size(); ++ti) {
+        const TriC& c = triC_[ti];
         const Vec3 d1 = x_[c.i1] - x_[c.i0], d2 = x_[c.i2] - x_[c.i0];
         const Vec3 wu = d1 * c.a + d2 * c.c, wv = d1 * c.b + d2 * c.d;
         const Real Cu = length(wu) - 1, Cv = length(wv) - 1, Cs = dot(wu, wv);
@@ -242,20 +357,46 @@ Real ClothSolver::variationalEnergy(Real invH2, Real seamScale) const {
         if (c.lockV > 0 && Cv > c.lockV) E += detail::jCurveStretch(Cv, 1.0 / c.alphaV, c.lockV, c.ratio).e;
         else E += 0.5 * (Cv < 0 ? c.comp : 1.0) / c.alphaV * Cv * Cv;  // unlocked: unchanged from before T1.4
         E += 0.5 / c.alphaS * Cs * Cs;
-    }
-    for (const BendC& b : bendC_) {
-        if (b.rest == 0) {  // no rest angle: the unsigned positional angle, unchanged from before T1.3
-            const Real th = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], nullptr);
-            if (th >= 0) E += 0.5 / b.alpha * th * th;
-        } else {  // signed hinge with a rest angle (crochet plan 2.2)
-            Real ths = 0;
-            if (detail::hingeAngleSigned(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], ths, nullptr))
-                E += 0.5 / b.alpha * (ths - b.rest) * (ths - b.rest);
+        if (dampStretch) {
+            const Real du = Cu - triC0_[ti].x, dv = Cv - triC0_[ti].y;
+            E += 0.5 * dStretchF * (du * du / c.alphaU + dv * dv / c.alphaV);
+        }
+        if (dampShear) {
+            const Real ds = Cs - triC0_[ti].z;
+            E += 0.5 * dShearF * ds * ds / c.alphaS;
         }
     }
-    for (const SeamC& s : seamC_) {
+    for (size_t bi = 0; bi < bendC_.size(); ++bi) {
+        const BendC& b = bendC_[bi];
+        if (b.rest == 0) {  // no rest angle: the unsigned positional angle, unchanged from before T1.3
+            const Real th = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], nullptr);
+            if (th >= 0) {
+                E += 0.5 / b.alpha * th * th;
+                if (dampBend) { const Real db = th - bendC0_[bi]; E += 0.5 * dBendF * db * db / b.alpha; }
+            }
+        } else {  // signed hinge with a rest angle (crochet plan 2.2)
+            Real ths = 0;
+            if (detail::hingeAngleSigned(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], ths, nullptr)) {
+                const Real C = ths - b.rest;
+                E += 0.5 / b.alpha * C * C;
+                if (dampBend) { const Real db = C - bendC0_[bi]; E += 0.5 * dBendF * db * db / b.alpha; }
+            }
+        }
+    }
+    const Real huber = p_.seamHuberDelta;
+    for (size_t si = 0; si < seamC_.size(); ++si) {
+        const SeamC& s = seamC_[si];
         const Vec3 d = x_[s.a] - (x_[s.b0] * (1 - s.t) + x_[s.b1] * s.t);
-        E += 0.5 * seamScaleOf(s, seamScale) / s.alpha * length2(d);
+        const Real k = seamScaleOf(s, seamScale) / s.alpha;
+        if (huber > 0) {
+            const Real d2 = length2(d), invDel2 = 1.0 / (huber * huber);
+            const Real sc = std::sqrt(1.0 + d2 * invDel2);
+            E += k * huber * huber * (sc - 1.0);
+            if (dampSeam) E += 0.5 * dSeamF * (k / std::sqrt(1.0 + length2(seamD0_[si]) * invDel2)) * length2(d - seamD0_[si]);
+        } else {
+            E += 0.5 * k * length2(d);
+            if (dampSeam) E += 0.5 * dSeamF * k * length2(d - seamD0_[si]);
+        }
     }
     return E;
 }
@@ -276,12 +417,29 @@ int ClothSolver::solveLinear(Real h2inv, const std::vector<Vec3>& b, std::vector
         const int it = extSolver_(v, x);
         if (it >= 0 && static_cast<int>(x.size()) == N) return it;
     }
-    if (!cholPrec)
+    if (!cholPrec) {
+        const bool tangentPin = p_.cgAmgMode > 0;
         for (int i = 0; i < N; ++i) {
             Mat3 D = K_.val[K_.diag[i]];
             D.addDiag(mass_[i] * h2inv);
-            precond_[i] = D.inverse();
+            if (tangentPin) {
+                const Mat3& F = filt_[i];
+                Mat3 FD, P;
+                for (int r = 0; r < 3; ++r)
+                    for (int c = 0; c < 3; ++c)
+                        FD.m[3 * r + c] = F.m[3 * r] * D.m[c] + F.m[3 * r + 1] * D.m[3 + c] + F.m[3 * r + 2] * D.m[6 + c];
+                for (int r = 0; r < 3; ++r)
+                    for (int c = 0; c < 3; ++c) {
+                        Real v = FD.m[3 * r] * F.m[c] + FD.m[3 * r + 1] * F.m[3 + c] + FD.m[3 * r + 2] * F.m[6 + c];
+                        P.m[3 * r + c] = v + (r == c ? Real(1) : Real(0)) - F.m[3 * r + c];
+                    }
+                precond_[i] = P.inverse();
+            } else {
+                precond_[i] = D.inverse();
+            }
         }
+        if (p_.cgAmgMode > 0) assembleAmgCoarse(h2inv);
+    }
     // out = P (A P in)
     auto matvec = [&](const std::vector<Vec3>& in, std::vector<Vec3>& out) {
         for (int i = 0; i < N; ++i) {
@@ -299,6 +457,10 @@ int ClothSolver::solveLinear(Real h2inv, const std::vector<Vec3>& b, std::vector
             }
             chol_.solve(sRhs_, sSol_);
             for (int i = 0; i < N; ++i) z[i] = filt_[i] * Vec3(sSol_[3 * i], sSol_[3 * i + 1], sSol_[3 * i + 2]);
+            return;
+        }
+        if (p_.cgAmgMode > 0) {
+            applyAmgPrecond(h2inv, r, z);
             return;
         }
         if (p_.cgBlockJacobi) {  // z_i = D_i^-1 r_i per vertex: the GPU-parallel preconditioner
@@ -444,7 +606,7 @@ Real ClothSolver::stepKE(Real h) const {
 }
 
 void ClothSolver::stepImplicit() {
-    const int S = std::max(1, p_.substeps);
+    const int S = effectiveSubsteps();
     const Real h = p_.dt / S;
     const Real invH2 = 1.0 / (h * h);
     const int N = vertexCount();
@@ -473,6 +635,7 @@ void ClothSolver::stepImplicit() {
 
     for (int s = 0; s < S; ++s) {
         if (skin) updateSkinAreas();
+        if (p_.stretchDamping > 0 || p_.shearDamping > 0 || p_.bendDamping > 0 || p_.seamDamping > 0) recordSubstepConstraints();
         for (int i = 0; i < N; ++i) {
             xPrev_[i] = x_[i];
             if (w_[i] == 0) { v_[i] = Vec3(0, 0, 0); xTilde_[i] = x_[i]; continue; }
@@ -482,7 +645,12 @@ void ClothSolver::stepImplicit() {
             if (!barrier) x_[i] = xTilde_[i];
         }
         if (al)
-            for (int i = 0; i < N; ++i) alRho_[i] = p_.contactALStiffness * std::max(mass_[i], Real(1e-12)) * invH2;
+            for (int i = 0; i < N; ++i) {
+                Real rho = p_.contactALStiffness * std::max(mass_[i], Real(1e-12)) * invH2;
+                if (p_.contactALElasticScale > 0 && static_cast<size_t>(i) < vertStiff_.size())
+                    rho = std::max(rho, p_.contactALElasticScale * vertStiff_[i]);
+                alRho_[i] = rho;
+            }
         const bool friction = p_.bodyFrictionMode == 2 && collider_;
         if (friction) frictionLag(skin);  // normal forces and normals of the end of the previous substep
         // barrier mode: the predictor (initial guess) is itself a motion and must not cross a surface
@@ -545,11 +713,11 @@ void ClothSolver::stepImplicit() {
                 if (lifted) ccdMove(xLift_);  // a lift that would cross a cloth surface is cut short (stays held by the filter)
                 barrierUpdateSet();
             }
-            assembleEnergy(seamScale);
+            assembleEnergy(seamScale, h);
             if (skin) assembleSkin();
             if (barrier) barrierAddToSystem();
-            if (friction) assembleFriction(h, skin);
-            if (al) alAssemble();
+            if (friction) assembleFriction(h, skin, S);
+            if (al) alAssemble(h, S);
             for (int i = 0; i < N; ++i)
                 rhs_[i] = w_[i] == 0 ? Vec3(0, 0, 0) : -((x_[i] - xTilde_[i]) * (mass_[i] * invH2) + grad_[i]);
             // ... then forbid motion into the body for vertices resting on it (unless the net force pulls them away).
@@ -606,12 +774,12 @@ void ClothSolver::stepImplicit() {
                 const Real tc = barrierMaxStep(xBackup_, xCcd2_, bSwept_);
                 if (tc < 1) { step = tc; ++bstats_.ccdLimitedSteps; }
             }
-            Real E0 = variationalEnergy(invH2, seamScale) + (barrier ? barrierEnergy(xBackup_, bSwept_) : 0);
+            Real E0 = variationalEnergy(invH2, seamScale, h) + (barrier ? barrierEnergy(xBackup_, bSwept_) : 0);
             if (skin)
                 for (int i = 0; i < N; ++i)
                     if (skinK_[i] > 0 && skinPhi_[i] < 0) E0 += 0.5 * skinK_[i] * skinPhi_[i] * skinPhi_[i];
-            if (friction) E0 += frictionEnergy(h);
-            if (al) E0 += alEnergy();
+            if (friction) E0 += frictionEnergy(h, S);
+            if (al) E0 += alEnergy(h, S);
             bool accepted = false;
             for (int ls = 0; ls < (barrier ? 30 : 10); ++ls) {
                 Real Eskin = 0;
@@ -632,8 +800,8 @@ void ClothSolver::stepImplicit() {
                     std::vector<ContactPair> sw;
                     if (barrierMaxStep(xBackup_, x_, sw) < 1) { ++bstats_.trialRejects; step *= 0.5; continue; }
                 }
-                const Real E1 = variationalEnergy(invH2, seamScale) + Eskin + (barrier ? barrierEnergy(x_, bSwept_) : 0) +
-                                (friction ? frictionEnergy(h) : 0) + (al ? alEnergy() : 0);
+                const Real E1 = variationalEnergy(invH2, seamScale, h) + Eskin + (barrier ? barrierEnergy(x_, bSwept_) : 0) +
+                                (friction ? frictionEnergy(h, S) : 0) + (al ? alEnergy(h, S) : 0);
                 if (std::isfinite(E1) && E1 <= E0) { accepted = true; break; }
                 step *= 0.5;
             }
@@ -749,6 +917,8 @@ void ClothSolver::stepImplicit() {
             cdiag_.keNewton += cdiag_.lastKeNewton;
         }
 
+        const bool knitRef = p_.contactVelocityFilter && p_.cvfKnit && p_.strainLimit > 0;
+        if (knitRef) xPreStrain_ = x_;
         if (p_.strainLimit > 0) limitStrain();
         if (barrier) {
             // body friction / push-out after the solve, cut short where it would carry a primitive through another;
@@ -765,7 +935,13 @@ void ClothSolver::stepImplicit() {
         } else if (al) {
             // contactAL: the solve keeps the cloth within contactALTolerance of the body: no push-out; friction is the
             // in-solve mode 2 (bodyFrictionMode 0 has no friction here). Self collision can push a vertex into the body:
-            // project those back.
+            // project those back, and let contactVelocityFilter filter the self-collision push if enabled.
+            if (p_.contactVelocityFilter) {
+                xSolve_ = x_;
+                if (knitRef && knitVertex_.size() == x_.size() && xPreStrain_.size() == x_.size())
+                    for (size_t i = 0; i < x_.size(); ++i)
+                        if (knitVertex_[i]) xSolve_[i] = xPreStrain_[i];
+            }
             if (diag) { cdiag_.lastKeBody = stepKE(h); cdiag_.keBody += cdiag_.lastKeBody; }
             if (p_.selfCollision) {
                 solveSelfCollision();
@@ -778,6 +954,12 @@ void ClothSolver::stepImplicit() {
             }
             if (diag) { cdiag_.lastKeSelf = stepKE(h); cdiag_.keSelf += cdiag_.lastKeSelf; }
         } else {
+            if (p_.contactVelocityFilter) {
+                xSolve_ = x_;
+                if (knitRef && knitVertex_.size() == x_.size() && xPreStrain_.size() == x_.size())
+                    for (size_t i = 0; i < x_.size(); ++i)
+                        if (knitVertex_[i]) xSolve_[i] = xPreStrain_[i];   // a knit's strain limit is a projection for the filter
+            }
             solveBody();
             if (diag) { cdiag_.lastKeBody = stepKE(h); cdiag_.keBody += cdiag_.lastKeBody; }
             if (p_.selfCollision) {
@@ -786,9 +968,24 @@ void ClothSolver::stepImplicit() {
             }
             if (diag) { cdiag_.lastKeSelf = stepKE(h); cdiag_.keSelf += cdiag_.lastKeSelf; }
         }
+        const bool asleep = sleeping_ || relaxing();   // no momentum: asleep, or still being sewn (SolverParams::relaxFrames)
+        const bool filterContact = p_.contactVelocityFilter && !barrier && static_cast<int>(xSolve_.size()) == N;
         for (int i = 0; i < N; ++i) {
             if (w_[i] == 0) continue;
-            v_[i] = (x_[i] - xPrev_[i]) / h;
+            if (filterContact) {
+                // velocity of the solve, plus only as much of the projections' push as cancels the approach along it
+                v_[i] = (xSolve_[i] - xPrev_[i]) / h;
+                const Vec3 c = x_[i] - xSolve_[i];
+                const Real cl = length(c);
+                if (cl > 1e-12) {
+                    const Vec3 dir = c / cl;
+                    const Real approach = std::max(Real(0), -dot(v_[i], dir));
+                    v_[i] += dir * std::min(cl / h, approach);
+                }
+            } else {
+                v_[i] = (x_[i] - xPrev_[i]) / h;
+            }
+            if (asleep) { v_[i] = Vec3(0, 0, 0); continue; }
             const Real sp = length(v_[i]);
             if (sp > 50.0) v_[i] *= 50.0 / sp;
         }
@@ -803,7 +1000,6 @@ void ClothSolver::stepImplicit() {
 // weight); this pass keeps those spots from running away. Off unless strainLimit > 0.
 void ClothSolver::limitStrain() {
     if (slEdges_.empty()) buildStrainEdges();
-    const Real s = 1 + p_.strainLimit;
     for (int pass = 0; pass < std::max(1, p_.strainLimitPasses); ++pass) {
         bool any = false;
         for (const SlEdge& e : slEdges_) {
@@ -811,7 +1007,7 @@ void ClothSolver::limitStrain() {
             if (wa + wb == 0) continue;
             const Vec3 d = x_[e.b] - x_[e.a];
             const Real l = length(d);
-            const Real lmax = s * e.l0;
+            const Real lmax = strainEdgeMax(e);
             if (l <= lmax) continue;
             const Vec3 c = d * ((l - lmax) / (l * (wa + wb)));
             x_[e.a] += c * wa;
@@ -820,6 +1016,21 @@ void ClothSolver::limitStrain() {
         }
         if (!any) break;
     }
+}
+
+Real ClothSolver::maxEdgeStrain(int* atVertex, Real limit, int* countOver) {
+    if (!finalized_) return -1;
+    if (slEdges_.empty()) buildStrainEdges();
+    Real mx = -1;
+    int at = -1, over = 0;
+    for (const SlEdge& e : slEdges_) {
+        const Real st = length(x_[e.b] - x_[e.a]) / e.l0 - 1;
+        if (st > limit) ++over;
+        if (st > mx) { mx = st; at = e.a; }
+    }
+    if (atVertex) *atVertex = at;
+    if (countOver) *countOver = over;
+    return mx;
 }
 
 void ClothSolver::buildStrainEdges() {
@@ -831,6 +1042,7 @@ void ClothSolver::buildStrainEdges() {
         // negated difference has an identical length), so panel behaviour is unchanged. restLen keys are packed
         // (min << 32 | max) like cloth.cpp's pairKey; the first triangle visiting an edge wins.
         std::unordered_map<std::uint64_t, Real> restLen;
+        std::unordered_map<std::uint64_t, Real> softOf;   // strainLimitSoftBelow: the edge's first triangle is of a knit
         std::vector<std::pair<int, int>> e;
         for (size_t t = 0; t < tris_.size(); ++t)
             for (int k = 0; k < 3; ++k) {
@@ -841,6 +1053,10 @@ void ClothSolver::buildStrainEdges() {
                 const std::uint64_t key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(a)) << 32) |
                                           static_cast<std::uint32_t>(b);
                 restLen.emplace(key, l);
+                if (p_.strainLimitSoftBelow > 0 && t < triMat_.size() && triMat_[t] >= 0 && static_cast<size_t>(triMat_[t]) < mats_.size()) {
+                    const FabricMaterial& fm = mats_[static_cast<size_t>(triMat_[t])];
+                    if (std::min(fm.tensileWarp, fm.tensileWeft) < p_.strainLimitSoftBelow) softOf.emplace(key, p_.strainLimitKnit);
+                }
             }
         std::sort(e.begin(), e.end());
         e.erase(std::unique(e.begin(), e.end()), e.end());
@@ -849,9 +1065,13 @@ void ClothSolver::buildStrainEdges() {
                                       static_cast<std::uint32_t>(pr.second);
             const auto it = restLen.find(key);
             const Real l0 = it != restLen.end() ? it->second : length(restUV_[pr.first] - restUV_[pr.second]);
-            if (l0 > 1e-9) slEdges_.push_back({pr.first, pr.second, l0});
+            const auto so = softOf.find(key);
+            if (l0 > 1e-9) slEdges_.push_back({pr.first, pr.second, l0, so != softOf.end() ? so->second : Real(0)});
         }
     }
+    knitVertex_.assign(x_.size(), 0);
+    for (const SlEdge& e : slEdges_)
+        if (e.soft > 0) knitVertex_[e.a] = knitVertex_[e.b] = 1;
     // Gauss-Seidel order: by colour (greedy; no two edges of a colour share a vertex), so the GPU, which projects a whole
     // colour at once, does exactly what this loop does. The order matters while the passes have not converged (the first
     // frames of a drape): the sorted order and the colour order drifted 0.7 mm apart in one frame on the A-line skirt.
@@ -872,6 +1092,49 @@ void ClothSolver::buildStrainEdges() {
         slEdges_.insert(slEdges_.end(), list.begin(), list.end());
         slColStart_.push_back(static_cast<int>(slEdges_.size()));
     }
+}
+
+bool ClothSolver::canSkipFrame() const {
+    if (!p_.sleepSkip || !sleeping_ || frozenFrames_ < 60 || p_.sleepStep <= 0) return false;
+    if (seamScaleNow() != lastSeamScale_ || modelVersion_ != lastModelVersion_) return false;
+    for (const Vec3& d : colliderDisp_)
+        if (length2(d) > 1e-14) return false;   // the body moved (more than 0.1 micrometre) at this vertex
+    return true;
+}
+
+// Sleep rule, once per frame after the step (CPU) or after the GPU frame's state is back (gpuEndFrame): see SolverParams::sleepStep.
+void ClothSolver::restUpdate() {
+    // sewing without momentum ends when the seams are closed (SolverParams::relaxFrames)
+    const bool wasRelaxing = relaxing();
+    if (wasRelaxing && frame_ >= p_.relaxFrames && (frame_ >= 3 * p_.relaxFrames || maxSeamGap() < p_.relaxSeamGap)) relaxDone_ = true;
+    if (p_.sleepStep <= 0 || p_.integrator != Integrator::Implicit) { sleeping_ = false; quietFrames_ = 0; frozenFrames_ = 0; return; }
+    const int N = vertexCount();
+    const Real ss = seamScaleNow();
+    bool bodyMoved = false;                                       // the body or a prop moved this frame by more than sleepStep / 2
+    if (static_cast<int>(colliderDisp_.size()) == N) {
+        const Real lim2 = Real(0.25) * p_.sleepStep * p_.sleepStep;
+        for (int i = 0; i < N && !bodyMoved; ++i) bodyMoved = length2(colliderDisp_[i]) > lim2;
+    }
+    bool wake = bodyMoved || ss != lastSeamScale_ || modelVersion_ != lastModelVersion_ || static_cast<int>(xFrame_.size()) != N;
+    if (wasRelaxing) wake = true;   // sewing without momentum moves little: that is not rest (SolverParams::relaxFrames)
+    lastSeamScale_ = ss;
+    lastModelVersion_ = modelVersion_;
+    Real sum = 0, mx = 0;
+    int free = 0;
+    if (static_cast<int>(xFrame_.size()) == N)
+        for (int i = 0; i < N; ++i) {
+            if (w_[i] == 0) continue;
+            const Real d = length(x_[i] - xFrame_[i]);
+            sum += d;
+            mx = std::max(mx, d);
+            ++free;
+        }
+    const Real mean = free > 0 ? sum / free : Real(0);
+    xFrame_ = x_;
+    if (wake || mean > 3 * p_.sleepStep || mx > 10 * p_.sleepStep) { sleeping_ = false; quietFrames_ = 0; frozenFrames_ = 0; return; }
+    if (sleeping_) { frozenFrames_ = mean < 1e-4 ? frozenFrames_ + 1 : 0; return; }
+    if (mean < p_.sleepStep) { if (++quietFrames_ >= std::max(1, p_.sleepFrames)) sleeping_ = true; }
+    else quietFrames_ = 0;
 }
 
 }  // namespace fl

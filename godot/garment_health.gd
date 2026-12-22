@@ -55,8 +55,8 @@ func _init(built: Dictionary, pieces: Array, seams: Array, names: Dictionary) ->
 
 
 # Per-piece and per-garment distance from the body (outside only) and height extent.
-func _measure(sim, cloth: PackedVector3Array) -> Dictionary:
-	var dist: PackedFloat32Array = sim.body_eval(cloth)
+func _measure(sim, cloth: PackedVector3Array, known := PackedFloat32Array()) -> Dictionary:
+	var dist: PackedFloat32Array = known if known.size() == 4 * cloth.size() else sim.body_eval(cloth)
 	var pieces := {}
 	var garments := {}
 	for pid in _pieces.keys():
@@ -104,11 +104,14 @@ static func _extent(cloth: PackedVector3Array, dist: PackedFloat32Array, first: 
 # Returns {ok, text, lines, hot}: lines are the messages (errors first, at most three shown in text), hot the piece ids
 # to tint. A problem stays listed until the build is replaced (Reset to start): a garment that flew off and came back
 # is still reported. ok is false while an error has been seen.
-func check(sim, cloth: PackedVector3Array, ke: float, frame: int) -> Dictionary:
+# dist: the body distances of the cloth (sim.body_eval), when the caller has them: the editor's worker evaluates them
+# every few frames (on the GPU path body_eval bakes the body's grid on the CPU, about 0.1 s for a new pose, which on the
+# main thread every frame held the walk at 7 frames a second). skip_fall = true leaves the distance checks out.
+func check(sim, cloth: PackedVector3Array, ke: float, frame: int, dist := PackedFloat32Array(), skip_fall := false) -> Dictionary:
 	if not _ok or sim == null or not sim.has_body():
 		return {"ok": true, "text": "", "lines": [], "hot": []}
-	var st := _measure(sim, cloth)
-	for uid in _garments.keys():
+	var st := {} if skip_fall else _measure(sim, cloth, dist)
+	for uid in ([] if skip_fall else _garments.keys()):
 		var g: Dictionary = _garments[uid]
 		var cur: Dictionary = st["garments"][uid]
 		var base: Dictionary = _base[uid]
@@ -124,8 +127,9 @@ func check(sim, cloth: PackedVector3Array, ke: float, frame: int) -> Dictionary:
 		if why != "":
 			var line := (FALL_TEXT + " (%s: %s)" % [g["name"], why]) if why != "invalid numbers (NaN)" else "Garment has invalid numbers (NaN): %s - press Reset to start" % g["name"]
 			_note("fall:%d" % uid, true, line, _flag_pieces(st, uid, g["pieces"]))
-	# a seam that does not close on the body: reported once per garment, with its widest gap
-	if frame >= 2:
+	# a seam that does not close on the body: reported once per garment, with its widest gap. Not before the sewing is over: the
+	# seams close without momentum (SolverParams::relaxFrames, up to 3 x the 20-frame seam ramp), so an early frame still shows them open
+	if frame >= 62:
 		for s in _seams:
 			var uid: int = s["uid"]
 			var key := "seam:%d" % uid
