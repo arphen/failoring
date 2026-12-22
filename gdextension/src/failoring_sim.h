@@ -7,12 +7,14 @@
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
@@ -26,7 +28,8 @@
 #include "failoring/material.hpp"
 #include "failoring/sdf_grid.hpp"
 
-class GpuCg;  // gpu_cg.h
+class GpuCg;    // gpu_cg.h
+class GpuStep;  // gpu_step.h
 
 namespace godot {
 
@@ -88,6 +91,16 @@ public:
     bool add_seam(int panel_a, int edge_a, int panel_b, int edge_b, bool reverse);
     void pin_vertex(int vertex, bool pinned);
     void set_vertex_position(int vertex, Vector3 p);                  // teleport one vertex (zeroes its velocity)
+    // Live edits while the simulation runs (docs/LIVE_DRAPE_PLAN.md); each keeps the cloth's motion.
+    void pin_vertices(const PackedInt32Array& vertices, bool pinned);
+    // Kinematic targets for (pinned) vertices; their velocity becomes the displacement over one frame (dt), so a
+    // dragged vertex released afterwards keeps the drag's speed.
+    void drive_vertices(const PackedInt32Array& vertices, const PackedVector3Array& targets, real_t dt);
+    // Sews vertex a to vertex b (a tack); share is the seam length the link stands for (m). Before or after the start.
+    bool add_point_seam(int a, int b, real_t share);
+    int remove_point_seam(int a, int b);
+    // A panel's rest shape in pattern coordinates (as get_panel_vertices_2d), one point per panel vertex.
+    bool set_panel_rest_2d(int panel, const PackedVector2Array& uv);
     void set_positions(const PackedVector3Array& positions);          // teleport all cloth vertices (wasm fl_set_positions)
     int get_first_vertex(int panel) const;
     int get_panel_vertex_count(int panel) const;
@@ -159,7 +172,17 @@ public:
     // Last bake: {ms, bricks, fine_samples, coarse_samples, bytes, distance_evals, edge_length, triangles}.
     Dictionary get_body_stats() const;
     // Signed distance and outward normal at each point: 4 floats per point (d, nx, ny, nz). Distance 1e30 without a body.
-    PackedFloat32Array body_eval(const PackedVector3Array& points) const;
+    // The living body's per-frame loops (body_gen.gd pose_explicit / pose), in C++: linear blend skinning of the rest positions with up to 4 bones a vertex
+    // (bone_mats: 12 doubles a bone, the 3x3 matrix then the translation; vertices from nb on stay 0), the lowest y of the vertices of two parts, and a y shift.
+    static PackedFloat32Array skin_pose(const PackedFloat32Array& rest, const PackedInt32Array& skin_idx, const PackedFloat32Array& skin_w,
+                                        const PackedFloat64Array& bone_mats, int64_t nb);
+    static double body_min_y(const PackedFloat32Array& all, const PackedInt32Array& part, int64_t part_a, int64_t part_b, int64_t nb);
+    static PackedFloat32Array body_shift_y(const PackedFloat32Array& all, double dy);
+    PackedFloat32Array body_eval(const PackedVector3Array& points);   // (bakes the CPU grid first when the GPU has been baking the body)
+    // The body's distance and normal as the GPU baked it (set_param gpu_step 1; for the tests): 4 floats per point. force: bake again.
+    PackedFloat32Array gpu_body_eval(const PackedVector3Array& points, bool force);
+    // Unsigned distance from each point to the body's triangles, brute force in double (the reference of the bake tests; slow).
+    PackedFloat32Array body_exact(const PackedVector3Array& points) const;
 
     // --- display mesh ----------------------------------------------------------
     // One midpoint per cloth edge, four triangles per cloth triangle (wasm fl_display_setup). Call after the panels are
@@ -169,15 +192,22 @@ public:
     void setup_display();
     PackedInt32Array get_display_indices() const;  // display triangles, 3 per triangle
     PackedInt32Array get_display_edges() const;    // the midpoint pairs: display vertex n + e is the middle of pair e
-    // Display vertex positions: cloth vertices, then edge midpoints pushed out of a body (wasm fl_display_positions).
+    // Free (unsewn) CCW boundary edges of the display mesh as [u, v, ...] pairs (hems, necklines, cuffs, lapels, holes).
+    PackedInt32Array get_display_border_edges() const;
+    // Per display vertex: (seam_dist_m, hem_dist_m) in flat pattern space, clamped to 0.06 m (0 = on seam / free border).
+    PackedVector2Array get_display_edge_distances() const;
+    // Display vertex positions: cloth vertices (symmetrically seam-welded), then edge midpoints pushed out of a body.
     // `margin` (m): display triangles are kept at least this far outside the body. Pass 0.0008 for the browser default.
     PackedVector3Array get_display_positions(real_t margin) const;
-    // Unit vertex normals of the display mesh for the given display positions (as from get_display_positions): the sum of
-    // the (unnormalised) face normals of the display triangles at each vertex, normalised. The same rule as
-    // godot/look.gd cloth_normals, in C++ so that the editor does not loop over every vertex in GDScript each frame.
-    // Returns an empty array when the display topology is not set up or the count does not match (the caller then uses
-    // look.gd).
+    // Smooth, cross-seam welded vertex normals with Vlachos PN-triangle midpoint curvature in C++.
     PackedVector3Array get_display_normals(const PackedVector3Array& positions) const;
+    // Fast C++ cloth shading attributes: strain, curvature (UV2) and live body + fold + cloth-layer occlusion (AO).
+    static Dictionary compute_cloth_shading(const PackedVector3Array& disp, const PackedVector3Array& nrm, const PackedInt32Array& idx,
+                                            const PackedFloat32Array& rest_area, const PackedVector3Array& body, real_t h, bool use_ao);
+    // Fast C++ solidified cloth shell frame update: outer face (0..nd-1), inner face (nd..2*nd-1), and beveled free-edge rims.
+    static Dictionary solidify_cloth_frame(const PackedVector3Array& pos, const PackedVector3Array& nrm, const PackedColorArray& col,
+                                           const PackedVector2Array& uv2, const PackedFloat32Array& thick_out, const PackedFloat32Array& thick_in,
+                                           const PackedInt32Array& border_edges);
 
     // --- simulation ------------------------------------------------------------
     // Parameter names: substeps, newton_iterations, dt, seam_stiffness, seam_ramp_frames, self_collision,
@@ -188,6 +218,7 @@ public:
 
     // --- results (read after step) ---------------------------------------------
     PackedVector3Array get_positions() const;
+    PackedVector3Array get_velocities() const;  // m/s, the solver's state (diagnostics: where the kinetic energy sits)
     PackedInt32Array get_indices() const;    // triangle list, 3 per triangle, global vertex indices
     int get_vertex_count() const;
     int get_triangle_count() const;
@@ -216,6 +247,8 @@ private:
     std::unique_ptr<fl::ClothSolver> solver_;
     std::shared_ptr<::GpuCg> gpu_;   // set_param("gpu", 1): the CG solves run on the GPU (gpu_cg.h)
     void attachGpu();
+    std::shared_ptr<::GpuStep> gpuStep_;   // set_param("gpu_step", 1): whole frames on the GPU when it can run them (gpu_step.h)
+    bool gpuStepFrame();                  // one frame on the GPU; false = the CPU steps it
     std::vector<fl::FabricMaterial> materials_;
     std::vector<std::shared_ptr<fl::Collider>> colliders_;     // analytic primitives
     std::shared_ptr<fl::Collider> active_;                     // what the solver collides with (primitives + body)
@@ -229,6 +262,9 @@ private:
     };
     std::vector<BoxProp> props_;
     bool propsMoved_ = false;
+    int gpuPersistent_ = -1;         // set_param gpu_persistent (-1: the GpuStep default)
+    bool strainStats_ = false;       // get_solver_stats adds the edge strain figures (they walk every edge)
+    long long skippedFrames_ = 0;   // frames skipped because the cloth is asleep and still (ClothSolver::canSkipFrame)
     std::vector<fl::Vec3> bodyMotion_;                         // the body's surface motion for the next step (when props exist)
     std::vector<fl::Vec3> propMotion() const;                  // cloth-vertex motion of the moved props (+ the body's elsewhere)
     void endPropFrame();
@@ -239,6 +275,7 @@ private:
     std::vector<float> skinWeight_;
     std::vector<int> panelEdges_;                              // outline edge count per panel (for seam checks)
     int warnings_ = 0;
+    std::vector<real_t> panelGrain_;                          // grain angle per panel, as given to addPanel
     std::vector<std::vector<fl::Vec2>> panelUV_;              // pattern (u,v) per panel vertex before grain rotation (wasm restUV)
 
     // mesh body
@@ -248,7 +285,19 @@ private:
         std::vector<fl::Vec3> verts;                           // last positions (surface motion reference)
         std::vector<std::array<int, 3>> tris;
         fl::Real h = 0.007;
+        unsigned long long stamp = 0, mesh = 0;   // change with the pose / the triangles (the GPU bake's cache keys)
+        bool gridStale = false;                   // `grid` is not the pose of `verts`: the GPU bakes it (gpuBakeActive), the CPU one is made on demand
+        std::vector<fl::Vec3> gridVerts;          // while gridStale: the pose `grid` was baked from (get_display_positions carries points into it)
+        std::vector<std::array<int, 2>> vertTri;  // per body vertex the two other corners of one of its triangles (a local frame that moves with the skin)
     } body_;
+    bool gpuBake_ = false;                        // set_param gpu_bake: with gpu_step the body's grid is baked on the GPU, not by set_body_positions
+    int gpuBakeCoarse_ = 0;                       // its coarse spacing in fine samples (SdfGridParams::coarseRatio); 0: about 21 mm (3 at 7 mm, 2 at 10 mm)
+    fl::Real gpuBakeBand_ = 0.012;                // its fine level is exact this far from the skin (SdfGridParams::band)
+    unsigned long long stampCounter_ = 0;
+    bool lastFrameBaked_ = false;                 // the last frame was a GPU frame with a GPU-baked body (the CPU collider is stale for it)
+    bool gpuBakeActive() const;                   // gpu_bake with a GPU stepper, a body, and nothing that needs the CPU grid every frame (props)
+    void ensureCpuGrid();                         // bake the CPU grid of the current pose when it is stale
+    std::mutex bodyMutex_;                        // guards body_.grid / gridStale across body_eval and bake updates
     // A body bake started by prefetch_body_positions: the vertices it was started with (to match the next call) and
     // the grid, which is produced on another thread.
     struct PendingBake {
@@ -258,7 +307,11 @@ private:
     std::unique_ptr<PendingBake> pending_;
 
     // display mesh
+    std::vector<std::array<int, 2>> sewnEdges_;  // {panel, edge} pairs added via add_seam, for border vs seam classification
     std::vector<int> dispEdges_;  // pairs of display vertices, one per midpoint (vertex n + e), each pair earlier than it
+    std::vector<char> dispEdgeInner_;  // per display edge: shared by two triangles (not on the cloth's border)
+    std::vector<int> dispBorderEdges_;  // pairs [u, v, ...] of unsewn CCW display boundary edges (hems, cuffs, necklines)
+    std::vector<Vector2> dispEdgeDist_;  // per display vertex: (seam_dist_m, hem_dist_m) in flat pattern space
     int dispLevels_ = 2;          // midpoint subdivisions of the display mesh (set_param "display_levels", 1 or 2)
     std::vector<int> dispTris_;   // display triangles over the cloth vertices and midpoints
     int dispVertexCount_ = -1;    // cloth vertex count when setup_display() ran (-1 = not set up)

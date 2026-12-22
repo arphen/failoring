@@ -8,7 +8,11 @@ extends Node3D
 const PlanLoader = preload("res://plan_loader.gd")
 const BodyView = preload("res://scripts/body_loader.gd")
 const BodyGen = preload("res://body_gen.gd")
+const MeasurementsForm = preload("res://measurements_form.gd")
+const FaceLikeness = preload("res://face.gd")
 const Draft = preload("res://draft.gd")
+const Recipe = preload("res://garment_recipe.gd")
+const Voice = preload("res://voice.gd")
 const Wrap = preload("res://wrap.gd")
 const Info = preload("res://info.gd")
 const Builtin = preload("res://builtin_plans.gd")
@@ -28,6 +32,7 @@ const Place3D = preload("res://place3d.gd")
 const PlaceView = preload("res://place_view.gd")
 const SoftTissue = preload("res://soft_tissue.gd")
 const Idle = preload("res://idle.gd")
+const Dressing = preload("res://dressing.gd")
 const CamViews = preload("res://cam_views.gd")
 const RenderModeLib = preload("res://render_mode.gd")
 const Stitching = preload("res://stitching.gd")
@@ -36,16 +41,20 @@ const Arrange = preload("res://arrange.gd")
 const Studio = preload("res://studio.gd")
 const SkinMap = preload("res://skin.gd")
 const Eyes = preload("res://eyes.gd")
+const LiveDrape = preload("res://live_drape.gd")
+const BodyMode = preload("res://body_mode.gd")
 
 # body_h: spacing (m) of the body's signed-distance grid, baked for every walking frame. 7 mm is the reference (the
 # numbers in docs/PERF_NOTES.md are measured with it). Draft and Preview use 10 mm: the bake takes about 1.8x less CPU,
 # with a near-surface error of about 0.3 mm RMS against the reference (tests: bench_bake).
 const QUALITIES := {
 	"draft": {"label": "Draft (fast)", "edge": 0.060, "sub": 1, "newton": 6, "frames": 36, "body_h": 0.010},
-	"preview": {"label": "Preview", "edge": 0.050, "sub": 2, "newton": 8, "frames": 48, "body_h": 0.010},
-	"standard": {"label": "Standard", "edge": 0.040, "sub": 2, "newton": 8, "frames": 48, "body_h": 0.007},
-	"fine": {"label": "Fine (slow)", "edge": 0.028, "sub": 2, "newton": 10, "frames": 60, "body_h": 0.007},
+	"preview": {"label": "Preview", "edge": 0.050, "sub": 2, "newton": 8, "frames": 48, "self": true, "body_h": 0.010},
+	"standard": {"label": "Standard", "edge": 0.040, "sub": 2, "newton": 8, "frames": 48, "self": true, "body_h": 0.007},
+	"fine": {"label": "Fine (slow)", "edge": 0.028, "sub": 2, "newton": 10, "frames": 60, "self": true, "body_h": 0.007},
 	"photo": {"label": "Photo", "edge": 0.025, "sub": 3, "newton": 12, "frames": 60, "self": true, "body_h": 0.007},
+	# 1.5 cm triangles (about 3x Photo's vertex count): meant for the GPU solver; on the CPU a frame takes seconds
+	"ultra": {"label": "Ultra (GPU)", "edge": 0.015, "sub": 3, "newton": 12, "frames": 60, "self": true, "body_h": 0.007},
 }
 const FS_GARMENTS := [["Tee", "teagan"], ["Pencil skirt", "penelope"], ["Chinos", "charlie"]]
 const CYCLE := 64.0
@@ -61,6 +70,7 @@ var studio: Dictionary = {}              # Studio.build: lights, fixtures, sky
 var look_skin := Look.SKIN_DEFAULT       # mannequin look (Body tab, settings.cfg [look]): skin tone, hair, eye colour
 var look_hair := Look.HAIR_DEFAULT
 var look_eyes := Look.EYE_DEFAULT
+var look_face := ""                       # a face likeness from Documents/Failoring/faces (face.gd), "" = the mannequin's
 var _shade := ClothShade.new()           # cloth normals, UVs, strain, contact occlusion, fabric surfaces
 var cam_pivot: Node3D
 var cam: Camera3D
@@ -69,6 +79,8 @@ var debounce: Timer
 # state (mirrors App.S pieces of it)
 var M: Dictionary = {}
 var meas := {}
+var _meas_mine := false         # meas holds the wearer's measurements (MeasurementsForm), not a preset
+var _meas_form: MeasurementsForm
 var prev_body = null
 var body_rest = null
 var body_stand = null
@@ -84,6 +96,20 @@ var motion := "walk"
 var seam_stiffness := 20000.0
 var ramp_frames := 20
 var self_collision := false
+# Whole frames on the GPU (gdextension/src/gpu_step.h): the fast solve (10 substeps, one linearised solve, CG 100, 3 %
+# strain limit) with every substep on the GPU. Frames it cannot run (no GPU device, a collider or solver feature it does
+# not implement) stay on the CPU with the same settings; the status line says which. Off under headless (tests).
+var solver_gpu := DisplayServer.get_name() != "headless" and OS.get_environment("FL_CPU") != "1"
+# After the timeline's last frame the cloth keeps simulating (Sim tab): walking, for ever; standing, until it is still
+# (SETTLE_KE for SETTLE_FRAMES frames). The timeline ran a fixed number of frames and then froze the cloth wherever it
+# was, often still falling. Off under headless (tests run a fixed number of frames).
+var keep_simulating := DisplayServer.get_name() != "headless"
+const SETTLE_KE := 2.0e-4       # J: whole-scene kinetic energy below this counts as still
+const SETTLE_FRAMES := 45
+var _still_frames := 0
+const SETTLE_DAMPING := 4.0
+var _settle_damped := false
+var _live_seq := 0              # frames simulated past the timeline: keys the display (the shown index stays the last)
 
 # Outfit: the garments on the mannequin, inner first (outfit.gd merges the shown ones into one simulation). Entry:
 # {uid, key, redraft, name, notes, fabric, color, visible, locked, fitted, plan, pieces, seams}. The globals above
@@ -123,6 +149,9 @@ var history = null   # the active garment's action history (history.gd); set by 
 var _pending = null  # {name, before}: the edit in progress, recorded by its ending changed() (see push_undo)
 var history_list: ItemList
 var _notice := ""        # warning shown in the status line after an edit (cleared by the next edit or undo)
+var _body_rev := 0       # counts the bodies generated (regen_and_rebuild); _hair_rev: the one the long hair was built from
+var _hair_rev := -1
+var _lib_shown := false
 var _meas_key := ""      # the body measurements the drafted garments were last drafted for
 var table_dirty := true
 var table: Control
@@ -192,6 +221,9 @@ const CAM_PITCH_MIN := -1.5   # browser view3d.js clamps elevation to -0.15..1.5
 const CAM_PITCH_MAX := 0.15
 const CAM_ZOOM_MIN := 0.25
 const CAM_ZOOM_MAX := 3.0
+# Zoomed in closer than this the camera stays here and the lens narrows instead (an optical zoom): a camera 30 cm from a
+# face draws the nose big and the ears small, the selfie look, and the likeness read as uncanny up close
+const CAM_NEAR_DIST := 0.6
 const CAM_PAN_MAX := 3.0      # metres the target may wander from its framed position
 const CAM_IDLE_MS := 3000     # auto-orbit resumes this long after the last camera input
 var pan_off := Vector3.ZERO
@@ -201,6 +233,7 @@ var _foc_pivot := Vector3(0.0, 0.9, 0.0)
 var _foc_dist := 4.0
 var _foc_ready := false
 var _fov_goal := 27.0         # the lens the current view wants: 50 mm for the mannequin, wider across the room
+var _fov_base := 27.0         # the lens gliding to _fov_goal; cam.fov is it, narrowed when zoomed in closer than CAM_NEAR_DIST
 var _cam_goal := {}           # an animated move to a view: yaw, pitch, zoom, pan (any user input cancels it)
 var user_cam_until := 0       # ms timestamp: auto-orbit is paused until then
 var pointer_over_view := false
@@ -214,6 +247,12 @@ var view_pane: Control
 var view_image: TextureRect
 var layout = Layout.new()   # pane splits, toggles and their saved state (layout.gd)
 var place_view = PlaceView.new()   # moving and turning panels in the 3D view (place_view.gd)
+var live = LiveDrape.new()         # working on the garment live on the mannequin (live_drape.gd, docs/LIVE_DRAPE_PLAN.md)
+var body_mode = BodyMode.new()     # measuring and dressing up the mannequin on itself (body_mode.gd, docs/BODY_MODE_PLAN.md)
+var body_btn: Button
+var voice: Node   # the Talk button: speech to the garment agent (voice.gd)
+var cam_custom := {}               # the camera's focus {p, d} while cam_focus is "custom" (body mode aims it)
+var live_btn: Button
 var place_btn: Button
 var arrange_btn: Button
 var soft = SoftTissue.new()   # breasts, seat, belly, thighs, upper arms that bounce while walking; breath (soft_tissue.gd)
@@ -230,6 +269,10 @@ const DRESS_LOWER := 18       # frames to lower the arms
 var body_dress = null         # BodyGen.stand_at(DRESS_ABDUCT) of the current body
 var _dress_abd := 0.0         # the abduction of the current sim's dressing pose (0: the sim starts standing)
 var _start_v3 := PackedVector3Array()   # the body the current sim starts on (dress or stand)
+var dressing = Dressing.new()           # she puts the garment on herself between Arrange and Fit (dressing.gd)
+var _dress_pose := {}                   # the pose of it on screen
+var _admire_t := -1.0                   # seconds since the timeline ended with the garment on, standing (-1: not yet)
+var _admire_n := 0                      # simulated frames of the admiring made so far
 var _start_body = null                  # its stand dictionary (sections, arms, landmarks): arrangement points, wraps
 
 var plan_opt: OptionButton
@@ -239,6 +282,20 @@ var status_label: Label
 var _fold_open := true      # Piece tab "Edges" section, kept across tab rebuilds
 @onready var tabs: TabContainer = %Tabs
 @onready var library_panel = %Library  # library_panel.gd (untyped: calls its own methods)
+
+
+# FL_PROF=1: where the start-up and the rebuilds spend their time, and every drawn frame over 50 ms.
+var _prof_on := OS.has_environment("FL_PROF")
+var _prof_t := 0
+var _prof_again := 0
+var _pp := [0, 0, 0, 0]
+
+
+func _prof(what: String) -> void:
+	if _prof_on:
+		var now := Time.get_ticks_msec()
+		print("PROF %5d ms  %s  (at %.1f s)" % [now - _prof_t, what, now / 1000.0])
+		_prof_t = now
 
 
 func _ready() -> void:
@@ -252,14 +309,27 @@ func _ready() -> void:
 	_load_settings()
 	_apply_ui_scale()
 	Look.apply_ui($UI/Root, sub_view)
+	_prof("ui theme")
 	M = BodyGen.load_data(PlanLoader.load_json("res://assets/body_data.json"))
+	_prof("body data")
 	meas = (BodyGen.PRESETS["average"] as Dictionary).duplicate()
+	# the wearer's own measurements (Documents/Failoring/my_measurements.csv), when saved; not in headless runs (tests
+	# start from the presets, whatever is on the machine). FL_AUTO below still picks its preset.
+	if DisplayServer.get_name() != "headless" and MeasurementsForm.has_file():
+		var mine := MeasurementsForm.load_csv()
+		if not mine.is_empty():
+			meas.merge(mine, true)
+			_meas_mine = true
 	_build_scene()
 	place_view.setup(self)
+	_prof("scene")
+	live.setup(self)
+	body_mode.setup(self)
 	_apply_render_quality()
 	_apply_auto_env()
 	_build_ui()
 	_build_table_bar()
+	_prof("ui")
 	layout.setup($UI/Root, %LayoutBar, func() -> void: table_dirty = true; table.queue_redraw())
 	_bind_view_input()
 	_show_view_texture()
@@ -273,24 +343,29 @@ func _ready() -> void:
 	# Headless runs and tests keep the synchronous path (no threads, identical results). FL_THREAD=1 forces the worker
 	# under headless (for tests); FL_SYNC=1 forces the synchronous path.
 	# FL_GPU=1 (GPU conjugate gradient, plan_loader.gd) steps on the main thread too: its device's submits from the worker
-	# while the main thread draws crashed Godot 4.3 (SwiftShader, gdb: SIGSEGV in the main loop); the GPU step is short.
+	# while the main thread drew crashed Godot 4.3 (SwiftShader, gdb: SIGSEGV in the main loop). The whole-frame GPU
+	# stepper (solver_gpu) keeps the worker: its device is made, used and freed by the sim on whatever thread holds it,
+	# measured safe on the M3 (tests/gpu_dispatch_bench.gd: worker-made devices freed on the main thread while it draws).
 	_use_worker = (DisplayServer.get_name() != "headless" or OS.has_environment("FL_THREAD")) and not OS.has_environment("FL_SYNC") \
 		and OS.get_environment("FL_GPU") != "1"
 	if _use_worker:
 		_worker = Thread.new()
 		_worker.start(_worker_main)
 	regen_and_rebuild()
+	_prof("regen_and_rebuild")
 	if OS.has_environment("FL_DEMO"):
 		_demo_toggle()
 
 
 func _apply_auto_env() -> void:
+	if OS.has_environment("FL_GARMENT"):  # a recipe file to start with (./garment shots)
+		plan_key = "file:" + OS.get_environment("FL_GARMENT")
 	if not OS.has_environment("FL_AUTO"):
 		return
 	var parts := OS.get_environment("FL_AUTO").split(",")
 	if parts.size() >= 3:
 		meas = (BodyGen.PRESETS.get(parts[0], BodyGen.PRESETS["average"]) as Dictionary).duplicate()
-		plan_key = parts[1] if parts[1].begins_with("fs-") or Builtin.all().has(parts[1]) or parts[1] in ["pants", "tank", "shirt"] else "fs-" + parts[1]
+		plan_key = parts[1] if parts[1].begins_with("fs-") or Builtin.all().has(parts[1]) or parts[1] in Library.DRAFTED else "fs-" + parts[1]
 	if parts.size() >= 4 and QUALITIES.has(parts[3]):
 		quality = parts[3]
 	if parts.size() >= 5 and (parts[4] == "stand" or parts[4] == "walk"):
@@ -327,9 +402,13 @@ func _load_settings() -> void:
 		var sk := String(cf.get_value("look", "skin", Look.SKIN_DEFAULT))
 		look_skin = sk if Look.skin_choices().has(sk) else Look.SKIN_DEFAULT
 		var hk := String(cf.get_value("look", "hair", Look.HAIR_DEFAULT))
-		look_hair = hk if Look.HAIR_COLORS.has(hk) else Look.HAIR_DEFAULT
+		look_hair = hk if Look.HAIR_COLORS.has(hk) or hk == "mine" else Look.HAIR_DEFAULT
+		var fk := String(cf.get_value("look", "face", ""))
+		look_face = fk if FaceLikeness.available().has(fk) and DisplayServer.get_name() != "headless" else ""
 		var ek := String(cf.get_value("look", "eyes", Look.EYE_DEFAULT))
-		look_eyes = ek if Eyes.IRIS.has(ek) else Look.EYE_DEFAULT
+		look_eyes = ek if Eyes.IRIS.has(ek) or (ek == "mine" and look_face != "") else Look.EYE_DEFAULT
+		if look_hair == "mine" and look_face == "":
+			look_hair = Look.HAIR_DEFAULT
 	# a missing or unreadable file keeps the defaults (auto scale, medium render quality)
 	if OS.has_environment("FL_RENDER") and Look.QUALITY_LEVELS.has(OS.get_environment("FL_RENDER")):
 		render_q = OS.get_environment("FL_RENDER")
@@ -350,6 +429,27 @@ func _apply_render_quality() -> void:
 		return
 	Look.apply_quality(render_q, render_env, render_key, sub_view, body_node.material_override)
 	_shade.set_quality(render_q)
+	_apply_fx_env()
+
+# Look work: FL_FX switches effects off after the quality level set them.
+func _apply_fx_env() -> void:
+	if OS.has_environment("FL_FX"):           # look work: FL_FX=nogi,nossr,nossil,nossao,noglow,nodof,notaa,nopost,noprobe,opaque switches effects off
+		var fx := OS.get_environment("FL_FX").split(",")
+		if fx.has("nogi"): render_env.sdfgi_enabled = false
+		if fx.has("nossr"): render_env.ssr_enabled = false
+		if fx.has("nossil"): render_env.ssil_enabled = false
+		if fx.has("nossao"): render_env.ssao_enabled = false
+		if fx.has("noglow"): render_env.glow_enabled = false
+		if fx.has("nodof"): cam.attributes = null
+		if fx.has("notaa"): sub_view.use_taa = false
+		if fx.has("nopost") and sub_view.get_node_or_null("Post") != null: sub_view.get_node("Post").queue_free()
+		if fx.has("noprobe"): Look._probe.visible = false
+		if fx.has("nomirror"): Look._mirror_on = false
+		if fx.has("nossr"): render_env.ssr_enabled = false
+		if fx.has("opaque"): sub_view.transparent_bg = false
+		if fx.has("nomsaa"): sub_view.msaa_3d = Viewport.MSAA_DISABLED
+		if fx.has("nobody"): body_node.visible = false
+		if fx.has("noroom") and studio.has("root"): (studio["root"] as Node3D).visible = false
 
 
 # Skin tone, hair and eye colour of the mannequin: look only, no rebuild.
@@ -358,9 +458,24 @@ func _apply_look() -> void:
 	if m == null:
 		return
 	Look.set_skin_tone(m, look_skin)
-	Look.set_hair(m, look_hair)
+	Look.set_hair(m, "none" if look_hair == "mine" else look_hair)   # the long hair covers the scalp: no painted crop
+	Look.set_face(m, look_face)
+	_apply_long_hair()
 	if body_node.eyes != null:
-		body_node.eyes.set_iris(look_eyes)
+		var iris = FaceLikeness.info(look_face).get("iris", null) if look_eyes == "mine" else null
+		if iris is Array:
+			body_node.eyes.set_iris_rgb(Color(iris[0], iris[1], iris[2]))
+		else:
+			body_node.eyes.set_iris(look_eyes)
+
+
+# The face likeness's long hair (Look > Hair > Long (mine)): hair.gd on the body, in the colour from the photos.
+func _apply_long_hair() -> void:
+	if body_node == null:
+		return
+	var on := look_hair == "mine" and look_face != ""
+	var hc = FaceLikeness.info(look_face).get("hair", null) if on else null
+	body_node.set_long_hair(on, M, Color(hc[0], hc[1], hc[2]) if hc is Array else Color(0.31, 0.24, 0.18))
 
 
 func _set_look(key: String, value: String) -> void:
@@ -371,6 +486,14 @@ func _set_look(key: String, value: String) -> void:
 			look_hair = value
 		"eyes":
 			look_eyes = value
+		"face":
+			look_face = value
+			if value == "" and look_eyes == "mine":
+				look_eyes = Look.EYE_DEFAULT
+			if value == "" and look_hair == "mine":
+				look_hair = Look.HAIR_DEFAULT
+			_rebuild_body_tab()
+			_schedule()   # the head's shape changes: the body is generated again
 	_apply_look()
 	var cf := ConfigFile.new()
 	cf.load(SETTINGS_PATH)
@@ -436,6 +559,25 @@ func _sync_view_px() -> void:
 	var px := Vector2i(maxi(1, roundi(view_pane.size.x * k.x)), maxi(1, roundi(view_pane.size.y * k.y)))
 	if sub_view.size != px:
 		sub_view.size = px
+	_sync_view_scale(px)
+
+
+# The 3D view's cost is its pixel count (M3, Medium: 40 ms a frame at 1744 x 1711, 20 ms at 0.67 of that each way,
+# 13 ms at half): above a pixel budget per render quality the scene is drawn smaller and upscaled with FSR 1, so a
+# Retina-size pane keeps its frame rate. Photo shoots draw at full resolution (see _shoot).
+const VIEW_PX_BUDGET := {"low": 3.0e6, "medium": 0.9e6, "high": 0.9e6}
+
+
+func _sync_view_scale(px: Vector2i) -> void:
+	var k := 1.0
+	if OS.has_environment("FL_SCALE3D"):      # look work: a fixed internal resolution
+		k = float(OS.get_environment("FL_SCALE3D"))
+	else:
+		k = clampf(sqrt(float(VIEW_PX_BUDGET.get(render_q, 0.9e6)) / maxf(1.0, float(px.x * px.y))), 0.5, 1.0)
+		k = snappedf(k, 0.05)                 # a pane drag does not reallocate the buffers at every pixel
+	if not is_equal_approx(sub_view.scaling_3d_scale, k):
+		sub_view.scaling_3d_scale = k
+		sub_view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if k < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
 
 
 func _set_ui_scale_pref(v: float) -> void:
@@ -518,20 +660,6 @@ func _build_scene() -> void:
 	body_node.set_idle(idle)                   # alive: its bones come with the standing body (see _rebuild)
 	_apply_look()
 	Look.mirror_setup(stage, cam, sub_view.world_3d, render_env)
-	if OS.has_environment("FL_FX"):           # look work: FL_FX=nogi,nossr,nossil,nossao,noglow,nodof,notaa,nopost,noprobe,opaque switches effects off
-		var fx := OS.get_environment("FL_FX").split(",")
-		if fx.has("nogi"): render_env.sdfgi_enabled = false
-		if fx.has("nossr"): render_env.ssr_enabled = false
-		if fx.has("nossil"): render_env.ssil_enabled = false
-		if fx.has("nossao"): render_env.ssao_enabled = false
-		if fx.has("noglow"): render_env.glow_enabled = false
-		if fx.has("nodof"): cam.attributes = null
-		if fx.has("notaa"): sub_view.use_taa = false
-		if fx.has("nopost") and sub_view.get_node_or_null("Post") != null: sub_view.get_node("Post").queue_free()
-		if fx.has("noprobe"): Look._probe.visible = false
-		if fx.has("nomirror"): Look._mirror_on = false
-		if fx.has("nossr"): render_env.ssr_enabled = false
-		if fx.has("opaque"): sub_view.transparent_bg = false
 	if OS.has_environment("FL_VIEW"):         # look work: start in a camera view (cam_views.gd id), no glide
 		var vv := CamViews.by_id(OS.get_environment("FL_VIEW"))
 		cam_focus = String(vv["focus"])
@@ -539,11 +667,14 @@ func _build_scene() -> void:
 		pitch = float(vv["pitch"])
 		_fov_goal = CamViews.fov_of(vv, Look.CAM_FOV)
 		cam.fov = _fov_goal
+		_fov_base = _fov_goal
 		if OS.has_environment("FL_ZOOM"):
 			zoom = float(OS.get_environment("FL_ZOOM"))
-	if OS.has_environment("FL_NOSHADOW"):     # look work: all lamps without shadows
+	if OS.has_environment("FL_NOSHADOW"):     # look work: all lamps without shadows (1), or the named ones (key,rim_l,...)
+		var which := OS.get_environment("FL_NOSHADOW").split(",")
 		for lid in (studio["lights"] as Dictionary).keys():
-			(studio["lights"][lid] as Light3D).shadow_enabled = false
+			if which.has("1") or which.has(String(lid)):
+				(studio["lights"][lid] as Light3D).shadow_enabled = false
 	cloth_node = MeshInstance3D.new()
 	cloth_node.extra_cull_margin = 0.5   # one material per fabric surface: see cloth_shade.gd
 	cloth_node.layers = 2
@@ -584,6 +715,12 @@ func _build_ui() -> void:
 	demo.text = "Demo"
 	demo.pressed.connect(_demo_toggle)
 	box.add_child(demo)
+	var crochet := Button.new()
+	crochet.name = "CrochetBtn"
+	crochet.text = "Crochet"
+	crochet.tooltip_text = "Crochet mode: write a pattern, simulate the piece, compare bags"
+	crochet.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://crochet/crochet.tscn"))
+	box.add_child(crochet)
 	var save := Button.new()
 	save.name = "SaveBtn"
 	save.text = "Save pattern"
@@ -624,8 +761,8 @@ func _add_opt(box: VBoxContainer, label_text: String, opt_name: String, items: A
 
 
 func _plan_entries() -> Array:
-	var out := [["Pencil skirt", "pencil"], ["A-line skirt", "aline"], ["Blank rectangle", "blank"],
-		["Poncho (square, neck hole)", "poncho"], ["Trousers (drafted)", "pants"], ["Tank (drafted)", "tank"], ["T-shirt (drafted)", "shirt"]]
+	var out := [["Pencil skirt", "pencil"], ["A-line skirt", "aline"], ["Tiered maxi skirt", "tiered"], ["Blank rectangle", "blank"],
+		["Poncho (square, neck hole)", "poncho"], ["Trousers (drafted)", "pants"], ["Tank (drafted)", "tank"], ["Crop top (drafted)", "crop"], ["T-shirt (drafted)", "shirt"]]
 	for g in FS_GARMENTS:
 		out.append(["%s (FreeSewing)" % g[0], "fs-" + g[1]])
 	return out
@@ -687,6 +824,30 @@ func _tab_vbox(tab: String) -> VBoxContainer:
 
 func _build_seams_tab() -> void:
 	_refresh_seams_tab()
+	for t in ["Seams", "Piece"]:
+		(tabs.get_node(t) as Control).visibility_changed.connect(_refresh_stale_tab.bind(t))
+
+
+# The Seams and Piece tabs are rebuilt (rows of spin boxes: 0.18 s and 0.08 s, the Seams tab twice per edit) only while
+# they are shown; a hidden one is marked and rebuilt when it comes into view. Headless (tests): always at once.
+var _tab_stale := {}
+
+
+func _tab_waits(tab: String) -> bool:
+	var page := tabs.get_node_or_null(tab) as Control
+	if page == null or page.is_visible_in_tree() or DisplayServer.get_name() == "headless":
+		_tab_stale.erase(tab)
+		return false
+	_tab_stale[tab] = true
+	return true
+
+
+func _refresh_stale_tab(tab: String) -> void:
+	if _tab_stale.has(tab) and (tabs.get_node(tab) as Control).is_visible_in_tree():
+		if tab == "Seams":
+			_refresh_seams_tab()
+		else:
+			_refresh_piece_tab()
 
 
 # The History panel: one row per state, the start first, then every action by its name. Clicking a row goes to that
@@ -725,7 +886,7 @@ func _refresh_history_tab() -> void:
 
 func _refresh_seams_tab() -> void:
 	var vb := _tab_vbox("Seams")
-	if vb == null:
+	if vb == null or _tab_waits("Seams"):
 		return
 	for c in vb.get_children():
 		c.queue_free()
@@ -1082,6 +1243,9 @@ func showcase_inputs(qkey: String) -> Dictionary:
 		if bool(e["visible"]):
 			n_shown += 1
 	var q: Dictionary = QUALITIES[qkey]
+	if solver_gpu:
+		q = q.duplicate()
+		q["gpu"] = true
 	return {"plan": {"pieces": _sim_pieces.duplicate(true), "seams": _sim_seams.duplicate(true)},
 		"sections": body_stand["sections"], "arms": body_stand["arms"], "stand": _stand_v3, "tris": _tris(),
 		"fabric_id": fabric_id, "quality": q, "quality_key": qkey, "seam_stiffness": seam_stiffness, "ramp_frames": ramp_frames,
@@ -1147,6 +1311,8 @@ func take_shots() -> void:
 	_stitch_mesh.visible = false
 	_seam_mesh.visible = false
 	sub_view.size = Vector2i(size[0], size[1])
+	sub_view.scaling_3d_scale = 1.0   # shots at full resolution; _sync_view_scale puts the view's own back afterwards
+	sub_view.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	var last: int = frames.size() - 1
 	var h: float = float(meas.get("height", 1.68)) / 1.68
 	var shots := []
@@ -1272,7 +1438,7 @@ func _build_piece_tab() -> void:
 
 func _refresh_piece_tab() -> void:
 	var vb := _tab_vbox("Piece")
-	if vb == null:
+	if vb == null or _tab_waits("Piece"):
 		return
 	for c in vb.get_children():
 		c.queue_free()
@@ -2330,6 +2496,25 @@ func _rebuild_body_tab() -> void:
 
 func _build_body_tab_content() -> void:
 	var vb := _tab_vbox("Body")
+	var bm := Button.new()
+	bm.name = "BodyModeBtn"
+	bm.text = "Open body mode  (B)"
+	bm.tooltip_text = "Measure yourself on the mannequin with a tailor's tape, step by step; pick a figure; try on faces, hair, eyes and skin"
+	bm.pressed.connect(func() -> void: _set_body_mode(true))
+	vb.add_child(bm)
+	var mine := Button.new()
+	mine.name = "MyMeasurementsBtn"
+	mine.text = "Enter my measurements..."
+	mine.tooltip_text = "A form for your own body measurements. They are saved to %s and loaded every time the editor starts." % MeasurementsForm.csv_path()
+	mine.pressed.connect(_open_measurements_form)
+	vb.add_child(mine)
+	var src := Label.new()
+	src.name = "MeasSource"
+	src.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	src.add_theme_font_size_override("font_size", 11)
+	src.modulate = Color(1, 1, 1, 0.65)
+	src.text = "Your measurements (saved)." if _meas_mine else ("A preset. Your saved measurements: Enter my measurements..." if MeasurementsForm.has_file() else "A preset. Enter your measurements to see garments on your own body.")
+	vb.add_child(src)
 	var h := Label.new()
 	h.text = "Preset"
 	vb.add_child(h)
@@ -2365,11 +2550,21 @@ func _build_body_tab_content() -> void:
 			String(d[4]) + " Idle life (idle.gd). With garments on the body keeps still: the cloth is simulated against a still body.")
 	vb.add_child(_h4("Look"))
 	_look_row(vb, "Skin", "skin", Look.skin_choices(), look_skin, "Skin tone of the mannequin, or a photographic MakeHuman skin (tools/fetch_makehuman_skins.sh puts them in godot/assets/skin/photo). Look only: the simulation does not change.")
-	_look_row(vb, "Hair", "hair", Look.HAIR_COLORS, look_hair, "A short crop drawn on the scalp, or none.")
+	var hairs := Look.HAIR_COLORS.duplicate()
+	if look_face != "":
+		hairs["mine"] = {"label": "Long (mine)"}
+	_look_row(vb, "Hair", "hair", hairs, look_hair, "A short crop drawn on the scalp, none, or with a face likeness the long hair modelled after the photos (hair.gd; look only, the cloth does not collide with it).")
 	var eyes := {}
 	for k in Eyes.IRIS.keys():
 		eyes[k] = {"label": String(k).capitalize()}
+	if look_face != "":
+		eyes["mine"] = {"label": "Mine (from the photos)"}
 	_look_row(vb, "Eyes", "eyes", eyes, look_eyes, "Eye colour.")
+	var faces := {"": {"label": "Mannequin"}}
+	for id in FaceLikeness.available():
+		faces[id] = {"label": String(FaceLikeness.info(id).get("label", "Mine" if id == "me" else String(id).capitalize()))}
+	if faces.size() > 1:
+		_look_row(vb, "Face", "face", faces, look_face, "The mannequin's face, or a likeness made from photos (tools/face/build_face.sh; kept in %s). Look only: the head's shape changes a little, the simulation does not." % FaceLikeness.faces_dir())
 	vb.add_child(_h4("More measurements"))
 	for spec in [["arm", "Arm length", 44.0, 68.0], ["inseam", "Inseam", 62.0, 96.0], ["neck", "Neck", 28.0, 48.0], ["thigh", "Thigh", 40.0, 85.0], ["upperarm", "Upper arm", 20.0, 45.0], ["back", "Back length", 30.0, 48.0]]:
 		var row := HBoxContainer.new()
@@ -2476,6 +2671,20 @@ func _build_fabric_tab() -> void:
 	chk.button_pressed = self_collision
 	chk.toggled.connect(func(on: bool) -> void: self_collision = on; _schedule())
 	vb.add_child(chk)
+	var gchk := CheckBox.new()
+	gchk.name = "GpuCheck"
+	gchk.text = "GPU solver"
+	gchk.tooltip_text = "Simulate on the graphics card: the fast solve (10 substeps, capped CG, 3 % strain limit) with every substep on the GPU. About 3x faster than the CPU on fine meshes; the drape can differ a little from the CPU's exact solve. Frames the GPU cannot run stay on the CPU (the status line says why)."
+	gchk.button_pressed = solver_gpu
+	gchk.toggled.connect(func(on: bool) -> void: solver_gpu = on; _schedule())
+	vb.add_child(gchk)
+	var kchk := CheckBox.new()
+	kchk.name = "KeepSimCheck"
+	kchk.text = "Keep simulating"
+	kchk.tooltip_text = "After the timeline ends the cloth goes on moving: walking keeps walking, standing runs until the cloth is still. Off: the drape stops at the timeline's last frame."
+	kchk.button_pressed = keep_simulating
+	kchk.toggled.connect(func(on: bool) -> void: keep_simulating = on; _still_frames = 0)
+	vb.add_child(kchk)
 	var note := Label.new()
 	note.name = "FabricNote"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2507,6 +2716,10 @@ func _refresh_fabric_tab() -> void:
 		String(f.get("notes", "")), int(pr["density_kg_m2"] * 1000.0), float(pr["thickness_m"]) * 1000.0,
 		int(pr["tensile_warp_N_m"]), int(pr["tensile_weft_N_m"]), int(pr["shear_N_m_rad"]),
 		float(pr["bending_warp_Nm"]) * 1e6, float(pr["bending_weft_Nm"]) * 1e6]
+	var buy: Dictionary = f.get("buy", {})
+	if not buy.is_empty():
+		note.text += "\nBuy: %s, %s, %.2f €/m, %d cm wide (%s); ./garment order lists the metres" % [buy["supplier"], buy["line"],
+			float(buy["price_eur_m"]), int(round(float(buy["width_m"]) * 100.0)), ", ".join(PackedStringArray((buy.get("colors", {}) as Dictionary).keys()))]
 	(vb.get_node("PlanNote") as Label).text = "%s - %s" % [plan_name, plan_notes]
 
 
@@ -2625,6 +2838,12 @@ func changed(kind: String) -> void:
 	if kind == "structure" or kind == "structure-drag" or kind == "table-done":  # table-done: a piece was moved
 		if active >= 0 and active < outfit.size():
 			outfit[active]["edited"] = true  # later rebuilds keep the user's pieces (see _redraft_drafted)
+	if kind == "live":  # an edit made in live drape (live_drape.gd): the simulator has it already, nothing is rebuilt
+		if active >= 0 and active < outfit.size():
+			outfit[active]["edited"] = true
+		_commit_pending()
+		_refresh_garment_tabs()
+		return
 	if kind == "structure" or kind == "table-done":  # the edit is over: record it (drags record on release)
 		_commit_pending()
 	if kind != "load" and kind != "history":
@@ -2695,6 +2914,8 @@ func _store_active() -> void:
 static func _redraft_key(key: String, p: Dictionary) -> String:
 	if key in Library.DRAFTED or key.begins_with("fs-"):
 		return key
+	if bool(p.get("recipe", false)):
+		return key  # a recipe is expanded on the body again
 	if Library.is_user(key):
 		return String(p.get("from", ""))  # a saved garment remembers what it was drafted from
 	return ""
@@ -2706,7 +2927,7 @@ func _entry_from_plan(key: String, p: Dictionary) -> Dictionary:
 	if fab == "":
 		fab = "cotton_poplin"
 	return {"uid": -1, "key": key, "redraft": _redraft_key(key, p), "name": _display_name(key, p), "edited": false,
-		"notes": String(p.get("notes", "")), "fabric": fab, "color": String(Table.FABRIC_COLORS.get(fab, "#9fb7d6")),
+		"notes": String(p.get("notes", "")), "fabric": fab, "color": String(p.get("color", Table.FABRIC_COLORS.get(fab, "#9fb7d6"))),
 		"visible": true, "locked": false, "fitted": _fs_preset(meas), "plan": p, "hist": History.new(),
 		"pieces": (p.get("pieces", []) as Array).duplicate(true), "seams": (p.get("seams", []) as Array).duplicate(true)}
 
@@ -3029,23 +3250,124 @@ func _outfit_row(i: int) -> Control:
 var _view2_done := false
 
 
+# Look work: FL_FXSWEEP=dir (with FL_FORCEDRAW=1). One run measures the 3D view's GPU time with each effect off in turn
+# and saves the view at the pane's scale and at full resolution.
+var _sw_i := -2
+var _sw_n := 0
+var _sw_acc := 0.0
+var _sw_undo: Callable
+
+
+func _fx_sweep() -> void:
+	if sim == null or _fps_n < 150:
+		return
+	var rid := sub_view.get_viewport_rid()
+	var e := render_env
+	var steps := [
+		["warm", func(): return func(): pass],
+		["base", func(): return func(): pass],
+		["nodof", func(): var a := cam.attributes; cam.attributes = null; return func(): cam.attributes = a],
+		["nogi", func(): e.sdfgi_enabled = false; return func(): e.sdfgi_enabled = true],
+		["nossr", func(): e.ssr_enabled = false; return func(): e.ssr_enabled = true],
+		["nossao", func(): e.ssao_enabled = false; return func(): e.ssao_enabled = true],
+		["noglow", func(): e.glow_enabled = false; return func(): e.glow_enabled = true],
+		["nomsaa", func(): var m := sub_view.msaa_3d; sub_view.msaa_3d = Viewport.MSAA_DISABLED; return func(): sub_view.msaa_3d = m],
+		["noprobe", func(): Look._probe.visible = false; return func(): Look._probe.visible = true],
+		["nobody", func(): body_node.visible = false; return func(): body_node.visible = true],
+		["nocloth", func(): cloth_node.visible = false; return func(): cloth_node.visible = true],
+		["noroom", func(): (studio["root"] as Node3D).visible = false; return func(): (studio["root"] as Node3D).visible = true],
+		["plainroom", func():
+			var pm := StandardMaterial3D.new()
+			pm.albedo_color = Color(0.5, 0.45, 0.4)
+			var done := []
+			for n in (studio["root"] as Node3D).find_children("*", "MeshInstance3D", true, false):
+				if (n as MeshInstance3D).material_override is ShaderMaterial:
+					done.append([n, (n as MeshInstance3D).material_override])
+					(n as MeshInstance3D).material_override = pm
+			return func():
+				for d in done:
+					(d[0] as MeshInstance3D).material_override = d[1]],
+		["noshadow", func():
+			var on := []
+			for lid in (studio["lights"] as Dictionary).keys():
+				var l := studio["lights"][lid] as Light3D
+				if l.shadow_enabled:
+					on.append(l)
+					l.shadow_enabled = false
+			return func():
+				for l in on:
+					(l as Light3D).shadow_enabled = true],
+		["bilinear", func(): sub_view.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR; return func(): sub_view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR],
+	]
+	if _sw_i == -2:
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+		_sw_i = -1
+		_sw_n = 0
+		return
+	_sw_n += 1
+	if _sw_n > 60:
+		_sw_acc += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	if _sw_n < 160:
+		return
+	var dir := OS.get_environment("FL_FXSWEEP")
+	if _sw_i >= 0:
+		print("SWEEP %s %.1f ms (scale %.2f, %s)" % [steps[_sw_i][0], _sw_acc / 100.0, sub_view.scaling_3d_scale, sub_view.size])
+		if steps[_sw_i][0] in ["base", "nodof", "nogi", "nossr", "nossao", "bilinear"]:
+			sub_view.get_texture().get_image().save_png("%s/sweep_%s.png" % [dir, steps[_sw_i][0]])
+		_sw_undo.call()
+	_sw_i += 1
+	_sw_n = 0
+	_sw_acc = 0.0
+	if _sw_i >= steps.size():
+		get_tree().quit()
+		return
+	_sw_undo = (steps[_sw_i][1] as Callable).call()
+
+
 var _fps_n := 0
 var _fps_t0 := 0
+var _fps_gpu := 0.0
+var _fps_cpu := 0.0
+var _fps_ui := 0.0
 
 
 func _process(_delta: float) -> void:
+	_poll_agent_garments(_delta)
+	if OS.has_environment("FL_FORCEDRAW"):   # look work: draw although macOS says the window is covered (hidden test runs under a full-screen app)
+		sub_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		RenderingServer.render_loop_enabled = false   # this draw is the frame's only one, covered or not
+		RenderingServer.force_draw(true)
+	if OS.has_environment("FL_FXSWEEP"):
+		_fps_n += 1
 	if OS.has_environment("FL_FPS"):          # look work: average frame rate over frames 120..420, printed once
 		_fps_n += 1
 		if _fps_n == 120:
 			_fps_t0 = Time.get_ticks_usec()
+			RenderingServer.viewport_set_measure_render_time(sub_view.get_viewport_rid(), true)
+			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+		elif _fps_n > 120 and _fps_n < 420:
+			_fps_gpu += RenderingServer.viewport_get_measured_render_time_gpu(sub_view.get_viewport_rid())
+			_fps_cpu += RenderingServer.viewport_get_measured_render_time_cpu(sub_view.get_viewport_rid())
+			_fps_ui += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 		elif _fps_n == 420:
 			var dt := float(Time.get_ticks_usec() - _fps_t0) / 1.0e6
-			print("FPS %.1f (%.1f ms/frame) view=%s window=%s pane=%s" % [300.0 / dt, dt * 1000.0 / 300.0, OS.get_environment("FL_VIEW"), get_window().size, sub_view.size])
+			print("FPS %.1f (%.1f ms/frame) 3d gpu %.1f ms cpu %.1f ms, ui gpu %.1f ms, view=%s window=%s pane=%s scale=%.2f" % [300.0 / dt, dt * 1000.0 / 300.0, _fps_gpu / 299.0, _fps_cpu / 299.0, _fps_ui / 299.0,
+				OS.get_environment("FL_VIEW"), get_window().size, sub_view.size, sub_view.scaling_3d_scale])
+	if OS.has_environment("FL_FXSWEEP"):
+		_fx_sweep()
 	if OS.has_environment("FL_VIEW2") and not _view2_done and Time.get_ticks_msec() > 6000:   # look work: glide to a second view after 6 s
 		_view2_done = true
 		_cam_goto(OS.get_environment("FL_VIEW2"))
 	_idle_gains(_delta)
 	_watch_window()
+	if OS.get_environment("FL_PROF") == "rebuild" and _prof_again < 2 and Time.get_ticks_msec() > 7000 + 3000 * _prof_again:
+		_prof_again += 1
+		_prof("--- again %d" % _prof_again)
+		regen_and_rebuild()
+		_prof("--- done")
+	if _prof_on and _delta > 0.05:
+		print("HITCH %.0f ms at %.1f s (frames %d, in flight %s, playing %s) process %.0f ms physics %.0f ms" % [_delta * 1000.0, Time.get_ticks_msec() / 1000.0, frames.size(), str(_in_flight), str(playing),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
 	if table_dirty and table != null:
 		table_dirty = false
 		table.queue_redraw()
@@ -3058,14 +3380,52 @@ func _process(_delta: float) -> void:
 func _idle_gains(delta: float) -> void:
 	if body_node == null or idle == null:
 		return
-	body_node.idle_pose_on = _body_key == "stand" or sim == null
+	# only on the standing body: the idle pose turns the head about the standing neck, so on a body that walked away (the
+	# showcase, a render) a small turn moved the head by centimetres and the rigid hair came off the scalp
+	var driven: bool = (render_mode != null and render_mode.active()) or (_showcase != null and _showcase._view)
+	# (or on a posed one whose joints are known: set_joints; skip during active walk where leg IK fights the gait)
+	body_node.idle_pose_on = (_body_key != "" or sim == null) and not driven and motion != "walk"
+	_mood(delta, driven)
 	var dressed := false
 	for e in outfit:
 		if bool(e["visible"]):
 			dressed = true
 			break
-	idle.body_gain = move_toward(idle.body_gain, 0.0 if dressed else 1.0, delta * 1.5)
+	# body mode: still, so the tape stays where it was laid (the head, eyes and breath go on)
+	idle.body_gain = move_toward(idle.body_gain, 0.0 if dressed or body_mode.active else 1.0, delta * 1.5)
 	body_node.breath_gain = move_toward(body_node.breath_gain, 0.3 if dressed else 1.0, delta * 1.5)
+
+
+# Where she looks and how she feels about it: curious while the pieces hover, glad while she puts it on, delighted when it is on.
+func _mood(delta: float, driven: bool) -> void:
+	var md := {"look": Vector2.ZERO, "face": Dressing._joy(0.30), "lids": 0.0}
+	if driven or body_mode.active or live.active or sim == null or not dressing.ok:
+		_admire_t = -1.0
+	elif tl_t < 1.0 and playing:
+		md = dressing.waiting(tl_t)
+	elif tl_t < 2.0 and _body_key == "dress":
+		md = _dress_pose
+	elif tl_t >= 2.0 and tl_t < 3.0:
+		md = dressing.sewing(tl_t - 2.0)
+	elif tl_t >= 3.0 and tl_t < 4.0:
+		md = {"look": Vector2(0.0, -0.30 * Dressing._ease(0.05, 0.3, tl_t - 3.0)), "face": Dressing._joy(0.75), "lids": 0.0}
+		_admire_t = 0.0
+	elif tl_t >= 4.0:
+		if _admire_t < 0.0:
+			_admire_t = float(_admire_n) / 60.0
+		# in step with the solver when it carries her moves, else by the clock
+		_admire_t = maxf(_admire_t + delta if not _admiring() else 0.0, float(_admire_n) / 60.0)
+		md = Dressing.admire_mood(_admire_t)
+		if motion == "walk":
+			md["look"] = Vector2.ZERO
+	idle.look_to = md["look"]
+	idle.hold_blink = float(md["lids"]) if float(md["lids"]) > 0.02 else -1.0
+	body_node.face_to = md["face"]
+
+
+# Standing in the finished garment she turns to look at herself; those moves are simulated (_make_job).
+func _admiring() -> bool:
+	return motion != "walk" and keep_simulating and _admire_n < int(Dressing.ADMIRE * 60.0)
 
 
 func _on_debounce() -> void:
@@ -3182,7 +3542,27 @@ func _build_table_bar() -> void:
 	table.set_tool("select")
 
 
+func _open_measurements_form() -> void:
+	if _meas_form != null:
+		_meas_form.close()
+	_meas_form = MeasurementsForm.new()
+	# the form shows what is on the mannequin now; with a preset on and a saved file, the saved values
+	var shown := meas
+	if not _meas_mine and MeasurementsForm.has_file():
+		shown = meas.duplicate()
+		shown.merge(MeasurementsForm.load_csv(), true)
+	_meas_form.open(self, shown,
+		func(key: String) -> Variant: return body_stand["m"].get(key, null) if body_stand != null else null,
+		func(m: Dictionary) -> void:
+			for k in m:
+				meas[k] = m[k]
+			_meas_mine = true
+			_rebuild_body_tab()
+			_schedule())
+
+
 func _on_preset_button(p: String) -> void:
+	_meas_mine = false
 	meas = (BodyGen.PRESETS[p] as Dictionary).duplicate()
 	_rebuild_body_tab()
 	_schedule()
@@ -3249,6 +3629,18 @@ func _qual_key() -> String:
 	return "draft" if _edit_draft else quality
 
 
+# Builds the garment at quality q if the editor's sim is at another one (a build only: the showcase draws a render's cloth
+# with this build's display mesh). Returns the quality it replaced, or "" when nothing changed.
+func showcase_match_quality(q: String) -> String:
+	if q == "" or not QUALITIES.has(q) or _qual_key() == q:
+		return ""
+	var prev := quality   # the chosen quality (an edit's Draft preview is not restored: Play rebuilds anyway)
+	quality = q
+	_edit_draft = false
+	rebuild()
+	return prev
+
+
 func _on_motion(_i: int) -> void:
 	motion = "walk" if motion_opt.selected == 1 else "stand"
 	regen_and_rebuild()
@@ -3277,6 +3669,8 @@ func _redraft_active() -> void:
 
 
 func _on_play() -> void:
+	if live.active:
+		_set_live_mode(false)
 	if tl_t >= 3.999:
 		tl_t = 0.0
 	if not playing and _edit_draft:  # leaving the Draft preview: the walk is simulated at the chosen quality
@@ -3411,14 +3805,29 @@ func _plan_for_key(key: String) -> Dictionary:
 			p = Draft.pants(body_stand, _helper_wrap(), {})
 		elif key == "tank":
 			p = Draft.tank(body_stand, _helper_wrap(), {})
+		elif key == "crop":
+			p = Draft.crop(body_stand, _helper_wrap(), {})
 		else:
 			p = Draft.shirt(body_stand, _helper_wrap(), {})
 	elif key.begins_with("fs-"):
 		p = PlanLoader.load_json("res://assets/%s/plan_%s.json" % [_fs_preset(meas), key.trim_prefix("fs-")])
 	elif Library.is_user(key):
 		p = Library.plan_for_user(key)
+	elif key.begins_with("file:"):  # a recipe file outside the library (FL_GARMENT, ./garment shots)
+		p = {"recipe": PlanLoader.load_json(key.trim_prefix("file:"))}
 	elif Builtin.all().has(key):
 		p = (Builtin.all()[key] as Dictionary).duplicate(true)
+	if p.get("recipe") is Dictionary:
+		# a garment recipe (./garment, garment_recipe.gd): expanded on this body, so it follows body changes like a draft
+		if body_stand == null:
+			return {}
+		var res := Recipe.expand(p["recipe"], body_stand, _helper_wrap())
+		for e in res["errors"]:
+			push_warning("recipe %s: %s" % [key, e])
+		if (res["plan"]["pieces"] as Array).is_empty():
+			return {}
+		p = res["plan"]
+		p["recipe"] = true
 	return PlanLoader.normalize_plan(p) if not p.is_empty() else {}
 
 
@@ -3426,15 +3835,25 @@ func regen_and_rebuild() -> void:
 	_drain()  # body regen and rebuild replace the sim: no step may be running
 	if M.is_empty():
 		return
-	var meas_key := JSON.stringify(meas)
+	# the face likeness (Look > Face) goes into the request here, so presets and the measurements form keep it
+	var req := meas.duplicate()
+	if look_face != "" and FaceLikeness.use(look_face):
+		req["face"] = look_face
+	var meas_key := JSON.stringify(req)
 	var body_changed := meas_key != _meas_key
 	_meas_key = meas_key
-	body_rest = BodyGen.generate(M, meas, prev_body)
-	prev_body = {"x": (body_rest as Dictionary)["x"], "keys": (body_rest as Dictionary)["keys"]}
-	body_stand = BodyGen.stand(M, body_rest)
-	var dress_abd := float(OS.get_environment("FL_DRESS")) if OS.has_environment("FL_DRESS") else DRESS_ABDUCT
-	body_dress = BodyGen.stand_at(M, body_rest, dress_abd) if dress_abd > float(body_stand["armAbduct"]) + 0.05 else null
-	soft.setup(M, meas, int(M["nb"]))
+	# the body is made again only when its measurements (or the face) changed: a pattern edit keeps the body it has
+	# (generate + stand cost 0.4-0.5 s of every edit before)
+	if body_changed or body_rest == null or body_stand == null:
+		body_rest = BodyGen.generate(M, req, prev_body)
+		BodyGen.relax_hands(M, body_rest)
+		prev_body = {"x": (body_rest as Dictionary)["x"], "keys": (body_rest as Dictionary)["keys"]}
+		body_stand = BodyGen.stand(M, body_rest)
+		_prof("  body generate + stand")
+		var dress_abd := float(OS.get_environment("FL_DRESS")) if OS.has_environment("FL_DRESS") else DRESS_ABDUCT
+		body_dress = BodyGen.stand_at(M, body_rest, dress_abd) if dress_abd > float(body_stand["armAbduct"]) + 0.05 else null
+		soft.setup(M, meas, int(M["nb"]))
+		_body_rev += 1
 	soft.gain = soft_gain
 	_store_active()
 	if _need_outfit:
@@ -3442,23 +3861,108 @@ func regen_and_rebuild() -> void:
 		_start_outfit(plan_key)
 	elif body_changed:
 		_redraft_drafted()  # drafted garments follow a body change (their outlines are drafted from it)
+	_prof("  outfit")
 	_refresh_fabric_tab()
 	_refresh_body_note()
 	_refresh_garment_tabs()
-	library_panel.refresh()  # fitted labels and drafted previews follow the body
+	_prof("  tabs")
+	if body_changed or not _lib_shown:
+		_lib_shown = true
+		library_panel.refresh()  # fitted labels and drafted previews follow the body
+	else:
+		library_panel.refresh_name()
+	_prof("  library")
 	rebuild()
+	body_mode.on_body_changed()
 
 
 # Drafted garments (pants, tank, shirt) are drafted from the live body: re-draft them on every body change, as the
 # single-garment editor always did. FreeSewing garments keep their outline (re-draft on request, see _redraft_entry).
 # A garment with user edits keeps its pattern: the body change is shown in the status line, and Re-draft (which asks
 # first) fits it to the new body.
+func _follows_body(e: Dictionary) -> bool:
+	return String(e["redraft"]) in Library.DRAFTED or bool((e["plan"] as Dictionary).get("recipe", false))
+
+
+# ./garment install / wear (agents): a recipe being worn is reloaded when its file changes, and a wear request puts a
+# garment on the mannequin (replacing the one with the same key). Polled once a second from _process.
+var _agent_poll := 0.0
+var _agent_mtimes := {}   # library file -> modified time when last loaded
+
+
+const _PLACES := {"tops": ["upper"], "dresses": ["upper", "lower"], "skirts": ["lower"], "bottoms": ["lower"]}
+
+
+static func _clashes(a: String, b: String) -> bool:
+	for p in _PLACES.get(a, []):
+		if p in _PLACES.get(b, []):
+			return true
+	return false
+
+
+func _category_of(key: String) -> String:
+	for it in Library.items(_fs_preset(meas)):
+		if String(it["id"]) == key:
+			return String(it["category"])
+	return ""
+
+
+func _poll_agent_garments(delta: float) -> void:
+	_agent_poll -= delta
+	if _agent_poll > 0.0 or M.is_empty() or body_stand == null or live.active or body_mode.active:
+		return
+	if OS.has_environment("FL_GARMENT") or OS.has_environment("FL_AUTO"):
+		return  # a scripted run (./garment shots, tests) shows only its own garment
+	_agent_poll = 1.0
+	var reload := []
+	for i in outfit.size():
+		var key := String(outfit[i]["key"])
+		if not Library.is_user(key) or not bool((outfit[i]["plan"] as Dictionary).get("recipe", false)):
+			continue
+		var path := Library.DIR + "/" + key.trim_prefix("user:")
+		var mt := FileAccess.get_modified_time(path)
+		if _agent_mtimes.has(path) and int(_agent_mtimes[path]) != mt:
+			reload.append(i)
+		_agent_mtimes[path] = mt
+	var want := ""
+	if FileAccess.file_exists(Library.WEAR_REQUEST):
+		want = FileAccess.get_file_as_string(Library.WEAR_REQUEST).strip_edges()
+		DirAccess.remove_absolute(Library.WEAR_REQUEST)
+	if want != "":
+		var key := "user:" + want
+		_agent_mtimes[Library.DIR + "/" + want] = FileAccess.get_modified_time(Library.DIR + "/" + want)
+		var at := -1
+		for i in outfit.size():
+			if String(outfit[i]["key"]) == key:
+				at = i
+		if at < 0:
+			# a dress takes off the tops, skirts and dresses already on (and the other way round): one garment per place
+			for i in range(outfit.size() - 1, -1, -1):
+				if _clashes(_category_of(String(outfit[i]["key"])), _category_of(key)) and not bool(outfit[i]["locked"]):
+					_outfit_remove_now(i)
+			_on_library_add(key)
+		elif not at in reload:
+			reload.append(at)
+		if library_panel != null:
+			library_panel.refresh()
+	for i in reload:
+		var p := _plan_for_key(String(outfit[i]["key"]))
+		if p.is_empty():
+			continue
+		_store_active()
+		_entry_set_plan(i, p)
+		if i == active:
+			_activate(i, false)
+		_notice = "%s was updated by the garment tool." % String(outfit[i]["name"])
+		changed("outfit")
+
+
 func _redraft_drafted() -> void:
 	var was := active
 	var kept := false
 	for i in outfit.size():
 		var e: Dictionary = outfit[i]
-		if String(e["redraft"]) in Library.DRAFTED and not bool(e["locked"]):
+		if _follows_body(e) and not bool(e["locked"]):
 			if bool(e.get("edited", false)):
 				kept = kept or i == was
 				continue
@@ -3467,7 +3971,7 @@ func _redraft_drafted() -> void:
 				_entry_set_plan(i, p)
 	if kept:
 		_notice = "Body changed: your edits to this pattern are kept. Press Re-draft to fit it to the new body."
-	if was >= 0 and was < outfit.size() and String(outfit[was]["redraft"]) in Library.DRAFTED and not kept:
+	if was >= 0 and was < outfit.size() and _follows_body(outfit[was]) and not kept:
 		# reload the working copy without clearing the undo history
 		pieces = outfit[was]["pieces"]
 		seams = outfit[was]["seams"]
@@ -3529,10 +4033,12 @@ func rebuild() -> void:
 	if _sim_pieces.is_empty() or body_stand == null:
 		meta = {}
 		frames.clear()
+		_show_no_cloth()
 		_build_mat()
 		_render_info()
 		status_label.text = ("No garment on the mannequin - add one from the Library tab" if body_stand != null else "starting") + _status_suffix()
 		return
+	_prof("  rebuild: merge, split")
 	_stand_v3 = _to_v3a(body_stand["pos"])
 	# garments with sleeves (an "arm" wrap) are dressed in the A-pose
 	var start_body = body_stand
@@ -3559,13 +4065,18 @@ func rebuild() -> void:
 		q["body_h"] = body_h_override
 	# two or more garments need the solver's self collision: it is what keeps them apart (no seams join garments)
 	var collide := self_collision or bool(q.get("self", false)) or gs.size() > 1
+	if solver_gpu:
+		q = q.duplicate()
+		q["gpu"] = true
 	var built: Dictionary = PlanLoader.build({"pieces": _sim_pieces, "seams": _sim_seams}, start_body["sections"], start_body["arms"],
 		_start_v3, _tris(), fabric_id, q, seam_stiffness, ramp_frames, collide)
 	if built.is_empty():
 		status_label.text = "sim build failed"
 		return
+	_prof("    build")
 	sim = built["sim"]
 	_disp_idx = sim.get_display_indices()  # topology is fixed for this sim: read it once
+	cloth_node.visible = true
 	_solver_stats = sim.get_solver_stats()
 	_vcount = sim.get_vertex_count()
 	meta = built
@@ -3574,22 +4085,36 @@ func rebuild() -> void:
 	var garment_names := {}
 	for e in outfit:
 		garment_names[int(e["uid"])] = String(e["name"])
+	_health_n = 0
 	health = FailoringGarmentHealth.new(built, _sim_pieces, _sim_seams, garment_names)
 	sew_check.run(built, _sim_pieces, _sim_seams)
 	_refresh_seams_tab()
 	health_text = ""
+	_prof("    health, sew check, seams tab")
 	health_hot = []
 	wraps.clear()
 	for pid in built["order"]:
 		wraps[pid] = Wrap.new(Table.piece_by_id(_sim_pieces, pid), start_body["sections"], start_body["arms"])
+	_refresh_far_offsets()
+	dressing.setup(M, body_rest, start_body, meta["p2"], meta, _sim_pieces, _far_off)
+	_admire_t = -1.0
+	_admire_n = 0
 	mesh_edges = sim.get_display_edges()  # display vertex n + e is the middle of pair e (two subdivision levels, C++)
-	_shade.setup(meta, mesh_edges, _sim_pieces, fabric_id, _stand_v3, _disp_idx)
+	_prof("    wraps, edges")
+	_shade.setup(meta, mesh_edges, _sim_pieces, fabric_id, _stand_v3, _disp_idx,
+		sim.get_display_border_edges(), sim.get_display_edge_distances())
 	_col_key = []  # colours depend on the new meta/mesh_edges
+	_prof("    shade setup")
 	_build_stitches()
 	_build_mat()
 	body_node.use_custom(_stand_v3, _tris())
+	_prof("    stitches, mat, body mesh")
 	body_node.set_idle(idle, body_stand["joints"], M["bones"])
 	body_node.show_pose(_stand_v3)
+	if _hair_rev != _body_rev:   # built from this standing body, now drawn
+		_hair_rev = _body_rev
+		_apply_long_hair()
+	_prof("    idle, pose, hair")
 	_body_key = ""
 	_last_shown = ""
 	frames.clear()
@@ -3600,6 +4125,9 @@ func rebuild() -> void:
 	soft.reset()
 	var qf: int = QUALITIES[_qual_key()]["frames"]
 	target = qf + (96 if motion == "walk" else qf)
+	_still_frames = 0
+	_live_seq = 0
+	_settle_damped = false
 	if OS.has_environment("FL_AUTO"):
 		tl_t = 4.0
 		playing = true
@@ -3609,6 +4137,21 @@ func rebuild() -> void:
 	_render_info()
 	_show_current()
 	status_label.text = "%d verts - press play" % int(built["n"]) + _status_suffix()
+	_prof("  rebuild (%d verts)" % int(built["n"]))
+	if live.active:   # an edit on the table while live: the new garment goes on live from its start
+		live.restart()
+
+
+# No garment on the mannequin: the last garment's cloth, stitch lines and needles go (they stayed on screen before).
+func _show_no_cloth() -> void:
+	cloth_node.visible = false
+	cur_cloth = PackedVector3Array()
+	for n in [_stitch_mesh, _seam_mesh, _trail_mesh, _hl_mesh]:
+		if n != null:
+			n.visible = false
+	for g in _needle_groups:
+		(g["needle"] as Node3D).visible = false
+	_last_shown = ""
 
 
 func _tris() -> PackedInt32Array:
@@ -3625,14 +4168,60 @@ func _physics_process(_delta: float) -> void:
 		render_mode.tick(_delta)
 	if _showcase != null and _showcase.drive(_delta):
 		return
+	if body_mode.active:
+		body_mode.tick(_delta)
+		return
 	if sim == null:
 		return
+	var _pt0 := Time.get_ticks_usec()
 	_poll_step(false)  # collect a step the worker has finished; never blocks the draw loop (paused or playing)
-	if playing:
+	var _pt1 := Time.get_ticks_usec()
+	if live.active:
+		live.tick(_delta)
+	elif playing:
 		_advance()
+	elif keep_simulating and tl_t >= 4.0 and target > 0 and frames.size() >= target and not _in_flight \
+			and not (render_mode != null and render_mode.active()) \
+			and (_still_frames < SETTLE_FRAMES or _admiring()) and (_use_worker or _may_step()):
+		if motion != "walk" and not _settle_damped and not _admiring():
+			# standing still, past the timeline: more air damping, so the drape comes to rest instead of swinging (the
+			# fast solve does not lose its last few mm/s: a dress kept swinging 14 mm per 2 s, 4 mm with this)
+			sim.set_param("damping_scale", SETTLE_DAMPING)
+			_settle_damped = true
+		_submit_step(_take_job())
+	var _pt2 := Time.get_ticks_usec()
 	_show_current()
 	_tick += 1
-	if OS.has_environment("FL_UISHOT") and sim != null and (frames.size() == 10 or _tick >= 150):
+	if _prof_on:
+		_pp[0] += _pt1 - _pt0
+		_pp[1] += _pt2 - _pt1
+		_pp[2] += Time.get_ticks_usec() - _pt2
+		_pp[3] += 1
+		if _pp[3] == 120:
+			print("PHYS per tick: poll %.2f ms, advance %.2f ms, show %.2f ms" % [_pp[0] / 120000.0, _pp[1] / 120000.0, _pp[2] / 120000.0])
+			_pp = [0, 0, 0, 0]
+	if OS.has_environment("FL_OUTFIT") and _tick == 20 and body_stand != null:   # FL_OUTFIT=crop,...: more garments on (tests, shots)
+		for id in OS.get_environment("FL_OUTFIT").split(","):
+			_on_library_add(id)
+	if OS.has_environment("FL_MEAS_FORM"):  # look work: the measurements form open, the window saved to FL_MEAS_FORM
+		if _tick == 30:
+			_open_measurements_form()
+		elif _tick == 120:
+			get_viewport().get_texture().get_image().save_png(OS.get_environment("FL_MEAS_FORM"))
+			print("MEASFORM saved")
+	if OS.has_environment("FL_LIVE") and sim != null:   # look work: live drape entered, the front slid out (FL_LIVE=tool)
+		if _tick == 40:
+			_set_live_mode(true)
+			for p in pieces:
+				if String(p.get("name", "")) == "Front":
+					live._activate(_sim_id_of(String(p["id"])))
+			live.set_tool(OS.get_environment("FL_LIVE"))
+		elif _tick % 30 == 0 and live.active:
+			var g := _solver_stats
+			print("LIVESTAT tick=%d frames=%d step=%.1f ms gpu=%s total=%.1f gpu=%.1f up=%.1f rec=%.1f read=%.1f cg=%s disp=%s ls=%s" % [_tick, live.frames_run, step_ms,
+				str(g.get("gpu_step_frames", "-")), float(g.get("gpu_step_last_ms", 0)), float(g.get("gpu_step_last_gpu_ms", 0)), float(g.get("gpu_step_last_upload_ms", 0)),
+				float(g.get("gpu_step_last_record_ms", 0)), float(g.get("gpu_step_last_read_ms", 0)), str(g.get("gpu_step_cg_iterations", "")), str(g.get("gpu_step_dispatches", "")), str(g.get("gpu_step_ls_rejects", ""))])
+	if OS.has_environment("FL_UISHOT") and sim != null and (frames.size() == 10 or _tick >= int(OS.get_environment("FL_UISHOT_TICK")) if OS.has_environment("FL_UISHOT_TICK") else _tick >= 150):
 		var img := get_viewport().get_texture().get_image()
 		if img != null and not img.is_empty():
 			img.save_png(OS.get_environment("FL_UISHOT"))
@@ -3645,11 +4234,16 @@ var _tick := 0
 func _advance() -> void:
 	var qf: int = QUALITIES[_qual_key()]["frames"]
 	if tl_t < 3.0:
-		tl_t = minf(4.0, tl_t + tl_speed / 60.0 / 2.4)
+		var stage_s: float = dressing.seconds() if dressing.ok and tl_t >= 1.0 and tl_t < 2.0 and _any_far() else 2.4
+		tl_t = minf(4.0, tl_t + tl_speed / 60.0 / stage_s)
+		# the drape is simulated while the cut, placement and sewing play: the frames are there when sewing ends (it
+		# waited for the drape stage, and then for its own first frame index, which is -1 with no frames: 6 s of nothing)
+		if not _in_flight and frames.size() < target and (_use_worker or _may_step()):
+			_submit_step(_take_job())
 		if tl_t >= 4.0:
 			playing = false
 	else:
-		var need := target if tl_t >= 4.0 else mini(target, _frame_idx() + 1)
+		var need := target
 		# at most one step in flight. Threaded: the next step starts as soon as the last one is collected. Synchronous
 		# (headless/tests): one step per drawn frame, as before. Playback time still advances below, so a slow sim makes
 		# playback slower instead of freezing the UI in bursts.
@@ -3711,10 +4305,22 @@ func _make_job() -> Dictionary:
 		elif frame <= hold + DRESS_LOWER:
 			var u := _smooth(float(frame - hold) / float(DRESS_LOWER))
 			var abd := lerpf(_dress_abd, float(body_stand["armAbduct"]), u)
-			job["body"] = _to_v3a(BodyGen.pose(M, body_rest, 0.0, {"stride": 0.0, "arms": 0.0, "armAbduct": abd})["pos"])
+			var pl := BodyGen.pose(M, body_rest, 0.0, {"stride": 0.0, "arms": 0.0, "armAbduct": abd})
+			job["body"] = _to_v3a(pl["pos"])
+			job["joints"] = pl["joints"]
 			job["move"] = true
 		elif frame == hold + DRESS_LOWER + 1:
 			job["move"] = true
+	if not job.has("joints"):
+		var hold_j := mini(DRESS_HOLD, settle - DRESS_LOWER - 2)
+		job["joints"] = (body_dress if _dress_abd > 0.0 and frame <= hold_j else body_stand)["joints"]
+	if motion != "walk" and keep_simulating and target > 0 and frame > target and _admire_n < int(Dressing.ADMIRE * 60.0):
+		_admire_n += 1
+		var ra := Dressing.admire_rot(M, body_rest, float(body_stand["armAbduct"]), float(_admire_n) / 60.0)
+		var pa := BodyGen.pose_rot(M, body_rest, ra)
+		job["body"] = _to_v3a(pa["pos"])
+		job["joints"] = pa["joints"]
+		job["move"] = true
 	if motion == "walk" and frame > settle:
 		walk_k += 1.0
 		var stride: float = _smooth(minf(1.0, walk_k / RAMP))
@@ -3725,6 +4331,7 @@ func _make_job() -> Dictionary:
 		var pose := BodyGen.pose(M, body_rest, phase, {"stride": stride * (1.0 + 0.04 * vary), "arms": stride * (1.0 + 0.08 * vary),
 			"armAbduct": body_stand.get("armAbduct", BodyGen.ARM_ABDUCT)})
 		job["body"] = soft.apply(_to_v3a(pose["pos"]), true)
+		job["joints"] = pose["joints"]
 		job["move"] = true
 	var f := float(frame)
 	if f <= float(ramp_frames) + 1.0 and ramp_frames > 0:
@@ -3734,6 +4341,10 @@ func _make_job() -> Dictionary:
 
 # Worker side: the body bake, the gravity, one solver frame and the copies of the display and cloth positions. This is
 # the only code that calls `sim` while a step is in flight. It reads the job and writes only its return value.
+const HEALTH_EVERY := 30
+var _health_n := 0   # steps since the build (worker side; reset in rebuild, which drains first)
+
+
 func _run_step(job: Dictionary) -> Dictionary:
 	var t0 := Time.get_ticks_usec()
 	var bake := 0.0
@@ -3743,6 +4354,8 @@ func _run_step(job: Dictionary) -> Dictionary:
 		sim.prefetch_body_positions(job["next_body"])  # bakes the next body on another thread while this step solves
 	if job.has("gravity"):
 		sim.set_param("gravity_y", job["gravity"])
+	if job.has("live_ops"):
+		LiveDrape.run_ops(sim, job["live_ops"])  # live drape's edits (pins, drags, tacks, rest shapes), before the step
 	var t1 := Time.get_ticks_usec()
 	sim.step(1)
 	var t2 := Time.get_ticks_usec()
@@ -3751,8 +4364,17 @@ func _run_step(job: Dictionary) -> Dictionary:
 	var fr := {"pos": disp, "normal": sim.get_display_normals(disp), "cloth": sim.get_positions(),
 		"body": job["body"], "ke": sim.get_kinetic_energy(), "gap": sim.get_max_seam_gap(),
 		"clear": sim.get_min_body_clearance(), "ms": (t2 - t1) / 1000.0, "bake": bake}
-	return {"frame": fr, "stats": sim.get_solver_stats(), "vcount": sim.get_vertex_count(),
+	# the garment health check's body distances, here on the worker and only now and then (see garment_health.gd check)
+	if _health_n < 3 or _health_n % HEALTH_EVERY == 0:
+		fr["dist"] = sim.body_eval(fr["cloth"])
+	_health_n += 1
+	if job.has("joints"):
+		fr["joints"] = job["joints"]
+	var res := {"frame": fr, "stats": sim.get_solver_stats(), "vcount": sim.get_vertex_count(),
 		"total_ms": (t2 - t0) / 1000.0}
+	if job.get("live", false):
+		res["live"] = true
+	return res
 
 
 # Worker thread body: waits for a posted job, runs it, publishes the result, signals the main thread.
@@ -3809,12 +4431,25 @@ func _drain() -> void:
 
 # Main thread: appends a finished frame and caches what the UI reads from sim (so the UI never calls sim mid-step).
 func _collect(res: Dictionary) -> void:
+	if res.get("live", false):
+		if live.active:
+			live.collect(res)
+		return
 	frames.append(res["frame"])
+	if frames.size() > target and target > 0:
+		frames.remove_at(frames.size() - 2)   # past the timeline: the newest frame replaces the last one shown
+		_live_seq += 1
+	if motion != "walk" and float(res["frame"].get("ke", 1.0)) < SETTLE_KE:
+		_still_frames += 1
+	else:
+		_still_frames = 0
 	_solver_stats = res["stats"]
 	_vcount = res["vcount"]
 	var fr: Dictionary = frames[frames.size() - 1]
 	if health != null:
-		var hr: Dictionary = health.check(sim, fr["cloth"], float(fr["ke"]), frames.size())
+		var hd: PackedFloat32Array = fr.get("dist", PackedFloat32Array())
+		var hr: Dictionary = health.check(sim, fr["cloth"], float(fr["ke"]), frames.size(), hd, hd.is_empty())
+		fr.erase("dist")
 		health_text = String(hr["text"])
 		if hr["hot"] != health_hot:
 			health_hot = hr["hot"]
@@ -3824,6 +4459,10 @@ func _collect(res: Dictionary) -> void:
 	if frames.size() % 30 == 0:
 		_render_stats(float(res["total_ms"]), fr)
 		print("EDITOR ", status_label.text.replace("\n", " | "))
+	if OS.has_environment("FL_SEQ") and frames.size() % 12 == 0:   # look work: a picture of the 3D view every 12 simulated frames
+		var simg := sub_view.get_texture().get_image()
+		if simg != null and not simg.is_empty():
+			simg.save_png("%s/seq_%03d.png" % [OS.get_environment("FL_SEQ"), frames.size()])
 	if OS.has_environment("FL_AUTO"):
 		var parts := OS.get_environment("FL_AUTO").split(",")
 		if parts.size() >= 3 and frames.size() >= int(parts[2]):
@@ -3845,6 +4484,11 @@ var _last_shown := ""
 
 
 func _show_current() -> void:
+	if live.active:
+		live.show()
+		return
+	if body_mode.active:
+		return
 	if tl_range != null and (not tl_range.has_focus() or playing) and tl_range.value != tl_t * 1000.0:
 		tl_range.set_value_no_signal(tl_t * 1000.0)
 	_sync_stage_buttons()
@@ -3866,13 +4510,13 @@ func _show_current() -> void:
 	elif phase == 1:
 		key = "1|%d|%s" % [int(tl_t * 1000.0), sel]      # the needles move with the clock
 	else:
-		key = "%d|%d|%s" % [phase, _frame_idx(), sel]
+		key = "%d|%d|%d|%s" % [phase, _frame_idx(), _live_seq, sel]
 	if key == _last_shown:
 		return
 	_last_shown = key
 	if phase == 0:
-		_stage_pose()
-		_show_stand_body()
+		if not _stage_pose():
+			_show_stand_body()
 		_update_stitches(cur_cloth, tl_t)
 	elif phase == 1:
 		var p2: PackedVector3Array = meta["p2"]
@@ -3889,10 +4533,12 @@ func _show_current() -> void:
 			_show_stand_body()
 		else:
 			var fr: Dictionary = frames[i]
-			_set_cloth_mesh(fr["pos"], fr["normal"])
+			_set_cloth_mesh(fr["pos"], fr["normal"], fr["body"])
 			cur_cloth = fr["cloth"]
 			body_node.show_pose(fr["body"])
-			_body_key = ""
+			_body_key = "posed" if fr.has("joints") else ""
+			if fr.has("joints"):
+				body_node.set_joints(fr["joints"])
 			_update_stitches(cur_cloth, tl_t)
 			_render_stats(float(fr["ms"]), fr)
 
@@ -3904,6 +4550,7 @@ func _show_stand_body() -> void:
 	if _body_key == "stand":
 		return
 	_body_key = "stand"
+	body_node.set_joints((_start_body if _start_body != null else body_stand)["joints"])
 	body_node.show_pose(_start_v3 if not _start_v3.is_empty() else _stand_v3)  # the body the cloth starts on (A-pose when dressing)
 
 
@@ -3911,13 +4558,13 @@ var cur_cloth := PackedVector3Array()
 
 
 # nrm: the normals of disp from the sim (get_display_normals, computed by the worker). Without them, or when they do not
-# match (the stage-1 display before the sim), look.gd computes them.
-func _set_cloth_mesh(disp: PackedVector3Array, nrm := PackedVector3Array()) -> void:
+# match (the stage-1 display before the sim), look.gd computes them. live_body: posed body for dynamic contact occlusion.
+func _set_cloth_mesh(disp: PackedVector3Array, nrm := PackedVector3Array(), live_body := PackedVector3Array()) -> void:
 	if disp.is_empty() or _disp_idx.is_empty():
 		return
 	# one persistent ArrayMesh for the whole session, rebuilt per update with one surface per fabric (cloth_shade.gd).
 	# nrm (C++ display normals) is used as is; ClothShade falls back to Look.cloth_normals when it is empty.
-	_shade.fill(_cloth_am, cloth_node, disp, _cloth_colors(), nrm)
+	_shade.fill(_cloth_am, cloth_node, disp, _cloth_colors(), nrm, live_body)
 
 
 var _cloth_am := ArrayMesh.new()
@@ -3952,13 +4599,17 @@ func _compute_cloth_colors() -> PackedColorArray:
 	var base_of := {}
 	for e in outfit:
 		base_of[int(e["uid"])] = Look.cloth_base(String(e["color"]))
+	var own := {}   # pieces in their own colour (recipe "color": a trim in another colourway); the rest take the garment's
+	for p in _sim_pieces:
+		if p.has("color"):
+			own[String(p["id"])] = Look.cloth_base(String(p["color"]))
 	var fallback := Look.cloth_base("#9fb7d6")
 	var sel_m := _merged_sel()
 	var order: Array = meta["order"]
 	for i in order.size():
 		var pid := String(order[i])
 		var r: Dictionary = meta["ranges"][pid]
-		var c: Color = base_of.get(int(_piece_uid.get(pid, -1)), fallback) * (0.92 + 0.06 * float(i % 3))
+		var c: Color = own.get(pid, base_of.get(int(_piece_uid.get(pid, -1)), fallback))
 		if pid == sel_m:
 			c = c * 1.18
 		for k in int(r["count"]):
@@ -4033,8 +4684,17 @@ func _build_mat() -> void:
 # assembly timeline stages 0-2: the panels hover far from the body or close to it (each by its own state, gliding between), and when
 # the timeline plays from the start, every panel that is still far glides in to its fitted place (stage 2 "Fit"). From there the
 # seams are sewn (stage 3) and the cloth drapes (stage 4).
-func _stage_pose() -> void:
+# Between stage 1 and 2 the mannequin puts it on herself (dressing.gd); returns true when that posed the body.
+func _stage_pose() -> bool:
 	var n: int = meta["n"]
+	if dressing.ok and tl_t > 1.0 and _any_far():
+		_dress_pose = dressing.pose_at(tl_t - 1.0)
+		cur_cloth = dressing.cloth_at(tl_t - 1.0, _dress_pose, _blend)
+		_set_cloth_mesh(_with_midpoints(cur_cloth))
+		body_node.set_joints(_dress_pose["joints"])
+		body_node.show_pose(_to_v3a(_dress_pose["pos"]))
+		_body_key = "dress"
+		return true
 	var pos := PackedFloat32Array()
 	pos.resize(n * 3)
 	var order: Array = meta["order"]
@@ -4059,7 +4719,15 @@ func _stage_pose() -> void:
 	for vi in n:
 		cur_cloth[vi] = Vector3(pos[3 * vi], pos[3 * vi + 1], pos[3 * vi + 2])
 	_set_cloth_mesh(_with_midpoints(cur_cloth))
-	_update_stitches(cur_cloth, tl_t)
+	return false
+
+
+# Is a panel still hovering away from the body? Then the Fit stage has something to put on.
+func _any_far() -> bool:
+	for pid in meta["order"]:
+		if float(_blend.get(pid, _blend_target(String(pid)))) < 0.5:
+			return true
+	return false
 
 
 func _blend_target(pid: String) -> float:
@@ -4275,7 +4943,8 @@ func _build_needle_groups() -> void:
 func _update_stitches(cloth: PackedVector3Array, t: float) -> void:
 	var sewing := t >= 2.0 and t < 3.0
 	var prog: float = clampf((t - 2.0) / 0.85, 0.0, 1.0) if t >= 2.0 else 0.0
-	var show_st: bool = true       # the connections show from the start: between hovering panels they are the seams to work out
+	var show_st: bool = not (dressing.ok and t > 1.0 and t < 2.0 and _any_far())   # not while she is putting it on
+	#      # the connections show from the start: between hovering panels they are the seams to work out
 	var sarr := PackedVector3Array()
 	var scol := PackedColorArray()
 	var tverts := PackedVector3Array()
@@ -4300,6 +4969,7 @@ func _update_stitches(cloth: PackedVector3Array, t: float) -> void:
 				var up := Vector3.UP if absf(ax.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 				nd.global_transform = Transform3D(Basis.looking_at(-ax, up).scaled(Vector3.ONE * Stitching.NEEDLE_SCALE), pose["tip"])
 				Stitching.trail(cloth, path, ty, kpos, 14.0, 28, Stitching.colour(ty), tverts, tcols, cam.global_transform.basis.x)
+	var _arr_sel := _merged_sel()
 	for s in stitch_nodes:
 		var pairs: Array = s["pairs"]
 		var m: int = pairs.size()
@@ -4308,9 +4978,12 @@ func _update_stitches(cloth: PackedVector3Array, t: float) -> void:
 		var count: int = m
 		if t >= 2.0 and t < 3.0 and gi >= 0:
 			count = clampi(int(ceil(float(gk[gi]) + 1.0 - float(s["off"]))) if float(gk[gi]) > 0.0 else 0, 0, m)
-		# while the panels are still being arranged only a few connections per seam show: enough to see what joins what
-		var step: int = 1 if t >= 2.0 else maxi(1, m / 7)
-		var col: Color = tc if t >= 2.0 else (s["col"] as Color)
+		# while the panels are still being arranged only a few faint connections per seam show, enough to see what joins
+		# what (every seam at full strength filled the view with a fan of lines); with a panel picked, only its seams
+		if t < 2.0 and _arr_sel != "" and String(s["pa"]) != _arr_sel and String(s["pb"]) != _arr_sel:
+			continue
+		var step: int = 1 if t >= 2.0 else maxi(1, m / 3)
+		var col: Color = tc if t >= 2.0 else (s["col"] as Color) * Color(1, 1, 1, 0.45 if _arr_sel == "" else 0.9)
 		var rev: bool = bool(s["rev"])
 		for k in range(0, count, step):
 			var pr: Array = pairs[m - 1 - k] if rev else pairs[k]
@@ -4318,13 +4991,21 @@ func _update_stitches(cloth: PackedVector3Array, t: float) -> void:
 			sarr.append(cloth[int(pr[1])])
 			scol.append(col)
 			scol.append(col)
-	_set_lines(_stitch_mesh, sarr, scol, show_st and not sarr.is_empty())
+	_set_lines(_stitch_mesh, sarr, scol, show_st and t < 3.0 and not sarr.is_empty())
 	_set_lines(_trail_mesh, tverts, tcols, not tverts.is_empty())
 	var garr := PackedVector3Array()
 	var gcol := PackedColorArray()
 	var any_seg := false
+	# draped (stage 4), the seams are closed and a line along every one reads as a crack in the cloth: only the selected
+	# panel's seams are drawn then
+	var draped := t >= 3.0
+	var msel := _merged_sel() if draped else ""
 	if true:
 		for s in seam_nodes:
+			if draped:
+				var sd: Dictionary = _sim_seams[int(s["si"]) - 1]
+				if msel == "" or (String(sd["a"][0]) != msel and String(sd["b"][0]) != msel):
+					continue
 			var seg: Array = s["seg"]
 			var gc: Color = s["col"]
 			for k in seg.size():
@@ -4391,7 +5072,7 @@ func _build_timeline_bar() -> void:
 	tl_range.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tl_range.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tl_range.custom_minimum_size = Vector2(120, 0)
-	tl_range.value_changed.connect(func(v: float) -> void: _drain(); tl_t = v / 1000.0; playing = false; _sync_tl_ui(); _show_current())
+	tl_range.value_changed.connect(func(v: float) -> void: _leave_live(); _drain(); tl_t = v / 1000.0; playing = false; _sync_tl_ui(); _show_current())
 	bar.add_child(tl_range)
 	tl_stage_label = Label.new()
 	tl_stage_label.custom_minimum_size = Vector2(150, 0)
@@ -4454,10 +5135,14 @@ static func _smooth(x: float) -> float:
 func _render_stats(_m: float, fr: Dictionary) -> void:
 	var done := " - done" if frames.size() >= target and target > 0 else ""
 	var warn := health_text + "\n" if health_text != "" else ""  # the garment check says what went wrong, above "done"
-	var body := "%s / %s   frame %d/%d   verts %d   KE %s J   gap %.1f mm   clear %.1f mm\nbake %.0f ms   step %.0f ms (newton %d, ls-fail %d)%s" % [
+	var solver := "CPU"
+	if _solver_stats.has("gpu_step_frames"):
+		var why := String(_solver_stats.get("gpu_step_cpu_reason", ""))
+		solver = "GPU %.0f ms" % float(_solver_stats.get("gpu_step_last_ms", 0.0)) if why == "" else "CPU (GPU off: %s)" % why
+	var body := "%s / %s   frame %d/%d   verts %d   KE %s J   gap %.1f mm   clear %.1f mm\nbake %.0f ms   step %.0f ms (%s, newton %d, ls-fail %d)%s" % [
 		plan_name, fabric_id, frames.size(), target, _vcount, str(fr.get("ke", 0.0)),
 		float(fr.get("gap", 0.0)) * 1000.0, float(fr.get("clear", 0.0)) * 1000.0,
-		float(fr.get("bake", 0.0)), float(fr.get("ms", 0.0)),
+		float(fr.get("bake", 0.0)), float(fr.get("ms", 0.0)), solver,
 		int(_solver_stats.get("newton_iterations", 0)), int(_solver_stats.get("line_search_failures", 0)), done]
 	_set_text_if_changed(status_label, warn + body + _status_suffix())
 	if frames.size() % 30 == 0 and not frames.is_empty():
@@ -4495,18 +5180,18 @@ func _update_camera() -> void:
 	var h: float = float(meas.get("height", 1.68))
 	var s: float = _smooth(tl_t - 0.9)
 	var asp := float(sub_view.size.x) / maxf(1.0, float(sub_view.size.y))
-	var foc := CamViews.focus(cam_focus, h, asp, _fov_goal, s)
+	var foc := cam_custom if cam_focus == "custom" and not cam_custom.is_empty() else CamViews.focus(cam_focus, h, asp, _fov_goal, s)
 	var dt := 1.0 / maxf(1.0, float(Engine.physics_ticks_per_second))
 	if not _foc_ready:
 		_foc_ready = true
 		_foc_pivot = foc["p"]
 		_foc_dist = foc["d"]
+		_fov_base = _fov_goal
 	else:
 		var kf := 1.0 - exp(-7.0 * dt)
 		_foc_pivot = _foc_pivot.lerp(foc["p"], kf)
 		_foc_dist = lerpf(_foc_dist, float(foc["d"]), kf)
-		if not shoot_busy:
-			cam.fov = lerpf(cam.fov, _fov_goal, kf)
+		_fov_base = lerpf(_fov_base, _fov_goal, kf)
 	if not _cam_goal.is_empty():
 		var kg := 1.0 - exp(-8.0 * dt)
 		yaw += (float(_cam_goal["yaw"]) - yaw) * kg
@@ -4525,6 +5210,10 @@ func _update_camera() -> void:
 	# down a little more
 	cam_pivot.rotation = Vector3(pitch - (0.2 * (1.0 - s) if cam_focus == "auto" else 0.0), yaw, 0.0)
 	view_dist = _foc_dist * zoom
+	if not shoot_busy:
+		var near_k := minf(1.0, view_dist / CAM_NEAR_DIST)
+		view_dist = maxf(view_dist, CAM_NEAR_DIST)
+		cam.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(_fov_base) * 0.5) * near_k))
 	# the studio is a room: a wall stops the orbit camera. The focus follows the subject.
 	view_dist = minf(view_dist, Studio.max_orbit_dist(cam_pivot.position, cam_pivot.transform.basis.z))
 	Look.focus(view_dist)
@@ -4592,6 +5281,22 @@ func _show_view_texture() -> void:
 	arrange_btn.focus_mode = Control.FOCUS_NONE
 	arrange_btn.tooltip_text = "Arrangement points (A): pick a piece, hover a dot to see it there, click to put it there. Dots on the torso (blue), arms (yellow) and legs (violet). The mirror twin follows."
 	arrange_btn.toggled.connect(func(on: bool) -> void: _set_arrange_mode(on))
+	live_btn = Button.new()
+	live_btn.name = "LiveBtn"
+	live_btn.text = "Live drape"
+	live_btn.toggle_mode = true
+	live_btn.focus_mode = Control.FOCUS_NONE
+	live_btn.tooltip_text = "Work on the garment live on the mannequin (L): click a panel, then grab, pin, tack, lengthen or shorten it, slide it out from the body. The cloth keeps moving while you work."
+	live_btn.toggled.connect(func(on: bool) -> void: _set_live_mode(on))
+	body_btn = Button.new()
+	body_btn.name = "BodyBtn"
+	body_btn.text = "Body"
+	body_btn.toggle_mode = true
+	body_btn.focus_mode = Control.FOCUS_NONE
+	body_btn.tooltip_text = "Body mode (B): take your measurements on the mannequin with a tailor's tape, pick a figure, try on faces, hair, eyes and skin"
+	body_btn.toggled.connect(func(on: bool) -> void: _set_body_mode(on))
+	bar.add_child(body_btn)
+	bar.add_child(live_btn)
 	bar.add_child(arrange_btn)
 	bar.add_child(place_btn)
 	_stitch_btn = Button.new()
@@ -4625,6 +5330,13 @@ func _show_view_texture() -> void:
 	bar.add_child(ph)
 	view_pane.add_child(bar)
 	view_pane.add_child(_build_view_chips())
+	live.build_ui(view_pane)
+	body_mode.build_ui(view_pane)
+	voice = Voice.new()
+	voice.name = "Voice"
+	add_child(voice)
+	voice.setup(self, bar, view_pane)
+	bar.move_child(voice.btn, body_btn.get_index() + 1)
 	render_mode = RenderModeLib.new(self, _showcase, view_pane)
 
 
@@ -4786,6 +5498,8 @@ func _show_gear(on: bool) -> void:
 # seam, exactly as the table's Sew tool does (the same undo, the same checks), with the stitch type chosen in the bar. A right click on
 # an edge unpicks the seam that ends there. Esc leaves.
 func _set_stitch_mode(on: bool) -> void:
+	if on and live.active:
+		_set_live_mode(false)
 	stitch_mode = on
 	_stitch_a = null
 	_stitch_hover = null
@@ -4972,6 +5686,8 @@ func _draw_stitch_highlight() -> void:
 
 
 func _set_place_mode(on: bool) -> void:
+	if on and live.active:
+		_set_live_mode(false)
 	if on and stitch_mode:
 		_set_stitch_mode(false)
 	if place_btn != null:
@@ -4985,6 +5701,8 @@ func _set_place_mode(on: bool) -> void:
 
 
 func _set_arrange_mode(on: bool) -> void:
+	if on and live.active:
+		_set_live_mode(false)
 	if on and stitch_mode:
 		_set_stitch_mode(false)
 	if arrange_btn != null:
@@ -4999,6 +5717,78 @@ func _set_arrange_mode(on: bool) -> void:
 	var ph = view_pane.get_node_or_null("ViewBar/PlaceHint")
 	if ph != null:
 		(ph as Label).text = ("Pick a piece, then click a dot to put it there. Seam lines: green ready, yellow far, red a problem. Esc leaves." if on else "")
+
+
+# Live drape (live_drape.gd): the garment runs live on the mannequin while the user works on it. Leaving rebuilds the
+# garment (the simulator's state is the live one, not the timeline's) and shows the timeline where it was.
+func _set_live_mode(on: bool) -> void:
+	if on == live.active:
+		if live_btn != null:
+			live_btn.set_pressed_no_signal(on)
+		return
+	if on:
+		if sim == null or meta.is_empty():
+			notify("Live drape needs a garment on the mannequin")
+			if live_btn != null:
+				live_btn.set_pressed_no_signal(false)
+			return
+		if place_view.active or place_view.arrange:
+			_set_arrange_mode(false)
+			_set_place_mode(false)
+		if stitch_mode:
+			_set_stitch_mode(false)
+		_set_body_mode(false)
+		live.enter()
+		notify("Live drape: click a panel, then use the tools at the top. L or Esc leaves.")
+	else:
+		var keep_t := tl_t
+		live.leave()
+		rebuild()
+		tl_t = keep_t if keep_t < 3.0 else 2.0
+		_last_shown = ""
+		_sync_tl_ui()
+		_show_current()
+	if live_btn != null:
+		live_btn.set_pressed_no_signal(on)
+
+
+func _leave_live() -> void:
+	if live.active:
+		_set_live_mode(false)
+
+
+# Body mode (body_mode.gd): the garment goes and the mannequin stands still while the body is measured and dressed up;
+# leaving shows the garment and the timeline as they were.
+func _set_body_mode(on: bool) -> void:
+	if on == body_mode.active:
+		if body_btn != null:
+			body_btn.set_pressed_no_signal(on)
+		return
+	if on:
+		if body_stand == null:
+			if body_btn != null:
+				body_btn.set_pressed_no_signal(false)
+			return
+		_set_live_mode(false)
+		if place_view.active or place_view.arrange:
+			_set_arrange_mode(false)
+			_set_place_mode(false)
+		if stitch_mode:
+			_set_stitch_mode(false)
+		playing = false
+		body_node.show_pose(_stand_v3)
+		_body_key = "stand"
+		body_mode.enter()
+		notify("Body mode: click a dot to measure there, or Guided measuring. B or Esc leaves.")
+	else:
+		body_mode.leave()
+		cloth_node.visible = sim != null and not meta.is_empty()
+		_body_key = ""
+		_last_shown = ""
+		_show_current()
+		notify("")
+	if body_btn != null:
+		body_btn.set_pressed_no_signal(on)
 
 
 # Drops the selected piece's 3D move and turn (one undoable action).
@@ -5029,6 +5819,18 @@ func _click_select(local: Vector2) -> void:
 
 
 func _on_view_gui_input(e: InputEvent) -> void:
+	if body_mode.active:
+		if body_mode.input(e):
+			view_pane.accept_event()
+		elif _camera_input(e):
+			view_pane.accept_event()
+		return
+	if live.active:
+		if live.input(e):
+			view_pane.accept_event()
+		elif _camera_input(e):
+			view_pane.accept_event()
+		return
 	if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and not (e as InputEventMouseButton).double_click:
 		var mb := e as InputEventMouseButton
 		if mb.pressed:
@@ -5076,8 +5878,24 @@ func _unhandled_key_input(e: InputEvent) -> void:
 					return
 		get_viewport().set_input_as_handled()
 		return
+	# hold V to talk (voice.gd): the release counts too, wherever the pointer went meanwhile
+	if e is InputEventKey and voice != null and (pointer_over_view or voice.recording) and voice.key(e):
+		get_viewport().set_input_as_handled()
+		return
 	if not pointer_over_view or not (e is InputEventKey) or not e.pressed or e.echo:
 		return
+	if e.keycode == KEY_B:
+		_set_body_mode(not body_mode.active)
+		get_viewport().set_input_as_handled()
+		return
+	if body_mode.active:
+		if e.keycode == KEY_ESCAPE:
+			_set_body_mode(false)
+			get_viewport().set_input_as_handled()
+			return
+		if body_mode.key(e):
+			get_viewport().set_input_as_handled()
+			return
 	if e.keycode == KEY_F or e.keycode == KEY_HOME:
 		_touch_user_cam()
 		_reset_view()
@@ -5093,6 +5911,14 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	elif e.keycode == KEY_PAGEDOWN or e.keycode == KEY_MINUS or e.keycode == KEY_KP_SUBTRACT:
 		_touch_user_cam()
 		_zoom_by(1.18)
+		get_viewport().set_input_as_handled()
+	elif e.keycode == KEY_L:
+		_set_live_mode(not live.active)
+		get_viewport().set_input_as_handled()
+	elif live.active and e.keycode == KEY_ESCAPE:
+		_set_live_mode(false)
+		get_viewport().set_input_as_handled()
+	elif live.active and live.key(e):
 		get_viewport().set_input_as_handled()
 	elif e.keycode == KEY_M:
 		_set_place_mode(not place_view.active)

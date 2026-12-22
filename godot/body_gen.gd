@@ -6,6 +6,7 @@
 # are plain Arrays, M is the loaded model Dictionary, bodies are Dictionaries.
 class_name FailoringBodyGen
 
+const LifeShapes = preload("res://life_shapes.gd")
 const XMAX := 1.6
 const WMAX := 1.5
 
@@ -28,6 +29,11 @@ const PRESETS := {
 	"athletic": {"height": 1.75, "bust": 0.96, "waist": 0.78, "hip": 0.96, "shoulder": 0.40, "muscle": 0.85, "cup": -0.3, "belly": -0.4},
 	"plus": {"height": 1.68, "bust": 1.18, "waist": 1.02, "hip": 1.24, "shoulder": 0.39, "muscle": 0.4, "cup": 0.3},
 }
+# A face likeness (face.gd loads it from the user's faces folder): {id, idx: base vertices, d: offsets (3 per vertex,
+# metres on the base mesh), ref: two vertices whose distance scales the offsets to the generated head}. generate()
+# applies it when the request's "face" equals its id. Empty: every body has the mannequin's face.
+static var face := {}
+
 const DEFAULT_MEAS := {"height": 1.68, "bust": 0.92, "waist": 0.74, "hip": 0.98, "shoulder": 0.40, "muscle": 0.5, "cup": 0.0}
 
 
@@ -493,12 +499,42 @@ static func _key(req: Dictionary) -> String:
 	var parts: Array = []
 	for k in PRIMARY + SECONDARY + ["muscle", "cup", "belly", "seat", "weight"]:
 		parts.append("-" if req.get(k, null) == null else "%.4f" % float(req[k]))
+	if String(req.get("face", "")) != "":
+		parts.append("face:" + String(req["face"]))
 	return "/".join(parts)
+
+
+# The face likeness on the generated rest body: the offsets scaled by how much bigger this head is than the base mesh's
+# (the distance of the two reference vertices).
+static func _apply_face(m: Dictionary, out: PackedFloat32Array) -> void:
+	var base: PackedFloat32Array = m["base"]
+	var ref: Array = face["ref"]
+	var a := int(ref[0])
+	var b := int(ref[1])
+	var db := Vector3(base[3 * a] - base[3 * b], base[3 * a + 1] - base[3 * b + 1], base[3 * a + 2] - base[3 * b + 2]).length()
+	var dout := Vector3(out[3 * a] - out[3 * b], out[3 * a + 1] - out[3 * b + 1], out[3 * a + 2] - out[3 * b + 2]).length()
+	var k := dout / maxf(db, 1e-6)
+	var idx: PackedInt32Array = face["idx"]
+	var d: PackedFloat32Array = face["d"]
+	for q in idx.size():
+		var i := idx[q]
+		out[3 * i] += d[3 * q] * k
+		out[3 * i + 1] += d[3 * q + 1] * k
+		out[3 * i + 2] += d[3 * q + 2] * k
 
 
 static func _fnum(req: Dictionary, k: String, def: float) -> float:
 	var v = req.get(k, null)
 	return def if v == null else float(v)
+
+
+# Hands that hang relaxed, on a generated rest body (MakeHuman's are flat with the fingers spread): the editor does this once per
+# body, and every pose made from it has them. generate() itself stays the exporter's numbers (tests/body_check.gd).
+static func relax_hands(m: Dictionary, body: Dictionary) -> void:
+	var rest_hands := {"relax_l": LifeShapes.HAND_REST, "relax_r": LifeShapes.HAND_REST}
+	var all := LifeShapes.add_flat((body["allPos"] as PackedFloat32Array).duplicate(), rest_hands)
+	body["allPos"] = all
+	body["pos"] = all.slice(0, 3 * int(m["nb"]))
 
 
 static func generate(m: Dictionary, meas: Dictionary, prev: Variant) -> Dictionary:
@@ -623,6 +659,8 @@ static func generate(m: Dictionary, meas: Dictionary, prev: Variant) -> Dictiona
 		out[3 * i] = p[3 * i] * s
 		out[3 * i + 1] = (p[3 * i + 1] - y0) * s
 		out[3 * i + 2] = (p[3 * i + 2] - zc) * s
+	if String(req.get("face", "")) != "" and String(face.get("id", "")) == String(req["face"]):
+		_apply_face(m, out)
 	var measm := {}
 	for kkk in PRIMARY + SECONDARY:
 		measm[kkk] = mm.get(kkk, null)
@@ -759,35 +797,57 @@ static func fk(m: Dictionary, body: Dictionary, rot: Array, root: Variant) -> Ar
 	return w
 
 
+# FL_NO_NATIVE_POSE=1: the loops of pose_explicit and pose in GDScript (tests compare the two)
+static var NO_NATIVE_POSE := OS.get_environment("FL_NO_NATIVE_POSE") == "1"
+
+
+# The world transforms of fk() flattened for the native skinning: per bone the 3x3 matrix and the translation, 12 doubles.
+static func _bone_mats(w: Array) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	out.resize(12 * w.size())
+	for k in w.size():
+		var b: Dictionary = w[k]
+		var aa: Array = b["A"]
+		var tt: Array = b["t"]
+		for q in 9:
+			out[12 * k + q] = aa[q]
+		for q in 3:
+			out[12 * k + 9 + q] = tt[q]
+	return out
+
+
 static func pose_explicit(m: Dictionary, body: Dictionary, rot: Array, root: Variant) -> Dictionary:
 	var w := fk(m, body, rot, root)
 	var nb: int = m["nb"]
 	var nv: int = m["nv"]
 	var rest: PackedFloat32Array = body["allPos"]
-	var out := PackedFloat32Array()
-	out.resize(rest.size())
 	var si: PackedInt32Array = m["skinIdx"]
 	var sw: PackedFloat32Array = m["skinW"]
-	for i in nb:
-		var x: float = rest[3 * i]
-		var y: float = rest[3 * i + 1]
-		var z: float = rest[3 * i + 2]
-		var ax := 0.0
-		var ay := 0.0
-		var az := 0.0
-		for jj in 4:
-			var ww: float = sw[4 * i + jj]
-			if ww == 0.0:
-				continue
-			var b: Dictionary = w[si[4 * i + jj]]
-			var aa: Array = b["A"]
-			var tt: Array = b["t"]
-			ax += ww * (aa[0] * x + aa[1] * y + aa[2] * z + tt[0])
-			ay += ww * (aa[3] * x + aa[4] * y + aa[5] * z + tt[1])
-			az += ww * (aa[6] * x + aa[7] * y + aa[8] * z + tt[2])
-		out[3 * i] = ax
-		out[3 * i + 1] = ay
-		out[3 * i + 2] = az
+	var out := PackedFloat32Array()
+	if not NO_NATIVE_POSE and ClassDB.class_has_method("FailoringSim", "skin_pose", true):
+		out = FailoringSim.skin_pose(rest, si, sw, _bone_mats(w), nb)   # the same loop in C++ (12 ms -> 0.2 on the M3)
+	else:
+		out.resize(rest.size())
+		for i in nb:
+			var x: float = rest[3 * i]
+			var y: float = rest[3 * i + 1]
+			var z: float = rest[3 * i + 2]
+			var ax := 0.0
+			var ay := 0.0
+			var az := 0.0
+			for jj in 4:
+				var ww: float = sw[4 * i + jj]
+				if ww == 0.0:
+					continue
+				var b: Dictionary = w[si[4 * i + jj]]
+				var aa: Array = b["A"]
+				var tt: Array = b["t"]
+				ax += ww * (aa[0] * x + aa[1] * y + aa[2] * z + tt[0])
+				ay += ww * (aa[3] * x + aa[4] * y + aa[5] * z + tt[1])
+				az += ww * (aa[6] * x + aa[7] * y + aa[8] * z + tt[2])
+			out[3 * i] = ax
+			out[3 * i + 1] = ay
+			out[3 * i + 2] = az
 	var jb := {}
 	var bones: Array = m["bones"]
 	for k in bones.size():
@@ -907,28 +967,39 @@ static func rotations(m: Dictionary, body: Dictionary, phase: float, opts: Dicti
 
 static func pose(m: Dictionary, body: Dictionary, phase: float, opts: Dictionary) -> Dictionary:
 	var s: float = float(opts.get("stride", 1.0))
-	var tau := TAU
-	var rot := rotations(m, body, phase, opts)
-	var p := pose_explicit(m, body, rot, [0.018 * s * sin(tau * phase), 0.0, 0.0])
+	return pose_rot(m, body, rotations(m, body, phase, opts), 0.018 * s * sin(TAU * phase))
+
+
+# Bone rotations -> the body with its feet on the floor. dx: sideways shift of the pelvis.
+static func pose_rot(m: Dictionary, body: Dictionary, rot: Array, dx := 0.0) -> Dictionary:
+	var p := pose_explicit(m, body, rot, [dx, 0.0, 0.0])
 	var all: PackedFloat32Array = p["allPos"]
 	var part: PackedInt32Array = m["part"]
 	var parts: Array = m["parts"]
 	var fl: int = parts.find("foot.L")
 	var fr: int = parts.find("foot.R")
 	var ymin := 1e9
-	for i in int(m["nb"]):
-		if part[i] == fl or part[i] == fr:
-			ymin = minf(ymin, all[3 * i + 1])
+	var native: bool = not NO_NATIVE_POSE and ClassDB.class_has_method("FailoringSim", "body_min_y", true)
+	if native:
+		ymin = FailoringSim.body_min_y(all, part, fl, fr, int(m["nb"]))
+	else:
+		for i in int(m["nb"]):
+			if part[i] == fl or part[i] == fr:
+				ymin = minf(ymin, all[3 * i + 1])
 	if ymin < 1e8:
-		for i in all.size() / 3:
-			all[3 * i + 1] -= ymin
+		if native:
+			all = FailoringSim.body_shift_y(all, ymin)
+			p["allPos"] = all
+		else:
+			for i in all.size() / 3:
+				all[3 * i + 1] -= ymin
 		var pjj: Dictionary = p["joints"]
 		for jname in pjj.keys():
 			(pjj[jname] as Array)[1] -= ymin
 		# pos is a copy (JS subarray is a view that sees this shift); refresh it
 		p["pos"] = all.slice(0, 3 * int(m["nb"]))
 	p["rot"] = rot
-	p["root"] = [0.018 * s * sin(tau * phase), -ymin, 0.0]
+	p["root"] = [dx, -ymin, 0.0]
 	return p
 
 

@@ -212,6 +212,38 @@ and eyeballs that follow the head. Body tab > Look: skin tone (7, plus MakeHuman
 was not verified (Forward+ was never seen; renders here are OpenGL on llvmpipe): `docs/LOOK_NOTES.md`.
 New checks: `godot/tests/look_check.gd` (33), `render_check.gd` extended; renders: `godot/tests/look_shot.gd`.
 
+## Rest, sleep and a faster GPU step (2026-10-30, uncommitted: `docs/REST_HANDOFF.md`)
+
+The fast solve now comes to rest (contact velocity filter, cloth-on-cloth friction, sleep with a x100 grip: tube dress 76 -> 0.008 mm per
+frame, Photo tiered skirt 1.0 -> 0.03) and a cloth asleep for a second is not simulated at all. In the editor's own sequence (dress pose,
+drape, stand, idle breath, walk) the tee, pencil skirt and chinos fall asleep within 46-57 frames, stay asleep through the breath, wake on
+the first walk frame and then walk like a never-sleeping control. The GPU step runs the CG, the line search and the strain passes in one
+workgroup each (up to 900 vertices for the CG), fused small kernels and a CG tolerance of 1e-4: pencil skirt on the Preview mesh 11.9 ->
+5.2 ms per frame (2740 -> 80 dispatches), tee on the Standard mesh 12.0 -> 5.5, Photo tiered skirt 29.8 -> 26. Native-Metal Godot 4.7.2
+does not speed the solver up. The awake armpit chatter of the tee while it settles is cut 2-5x (3x the substeps while the body is still and the cloth awake: 0.62 -> 0.13 mm per
+frame, worst vertex 5.8 -> 0.9 mm; free once it sleeps). Open: chatter while the body moves, CG-bound large meshes, bending that is softer than
+its table value on coarse meshes. Numbers and the list of what was tried and removed: `docs/REST_HANDOFF.md`.
+
+**Walking (2026-10-31).** The fast policy's frame-to-frame flutter of a walking garment was 2-3x the exact solver's (tee 0.52 mm, chinos 0.57).
+A walking frame is bound by the body's distance-field bake (82 ms Preview, 118 ms Standard / Photo, prefetched beside the solve), not by the solver
+(13-57 ms), so while the body moves a frame now runs 2 substeps x 8 Newton iterations (12 on the self-colliding tiers) with the full CG, up to 3500
+vertices: flutter tee 0.13, curvy tee 0.19, chinos 0.26, pencil 0.21, Photo skirt 0.44 -> 0.32 mm (exact solver 0.17 / 0.19 / 0.29 / 0.12), solver
+step 13 -> 25 ms on Preview, still under the bake. A tee back-neck vertex that popped 10-25 mm every substep (a knit's hard 100 % strain clamp
+turned into velocity; asleep or awake, hidden by the sleep rule's thresholds) is fixed by letting knit vertices' contact velocity filter see the
+clamp (`cvfKnit`): 10.8 -> 0.03 mm per substep, no wake-ups at rest.
+
+**The body's distance grid on the GPU (2026-10-31).** The per-pose bake of the body (82 ms on the Preview grid, 118-123 ms at 7 mm, CPU, serial) was what
+bounded a walking frame. It is now 15 compute kernels in the step's own submission (exact distances by per-triangle splatting with `atomicMin`, signs from
+winding-number rows, buried skin from a triangle bucket grid, the coarse level by jump flooding): 5.5 ms, accurate to the CPU's grid against a brute-force
+reference (equal where the cloth is, better beyond), the cloth's dynamics unchanged. A walking frame goes 117 -> 42 ms (Preview), 160 -> 49 (Standard),
+197 -> 84 (Photo), serial; in the editor's threaded pipeline the period goes from about 83 / 118 / 119 ms to 29 / 35 / 71 (about 12 fps -> 34 on Preview). Stopping the
+CG of a walking frame's later Newton iterations at 20 steps or 1e-2 (meshes up to 1200 vertices; the flutter stays) halves the step again: 15.5 / 18.3 ms on Preview / Standard,
+so a walking frame is 16-19 ms there (about 55 fps) and the 13 ms pose on the main thread is the next bound; Photo keeps the full CG (it needs it).
+The pose itself (skinning of 13 380 vertices, 12 ms of GDScript) is now C++, bit-identical, 0.4 ms: a walking frame including the editor worker's display work is
+16.6 ms on Preview, 20.5 on Standard (117 / 160 ms at the start of this work), Photo 57.5 ms (197 ms at the start; Photo walks with 8 Newton iterations like the rest, its CG
+ends unconverged at a residual of 1-3e-2 after 100 iterations: a coarse-level preconditioner is the next lever there, see `docs/REST_HANDOFF.md` Step 11).
+`FL_NO_GPUBAKE=1` bakes on the CPU as before. `docs/REST_HANDOFF.md`, "Step 8".
+
 ## Maintenance
 
 A scheduled task ("Failoring browser build upkeep", daily 06:47 Europe/Berlin) rebuilds `failoring.html`, runs the smoke

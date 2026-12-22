@@ -4,8 +4,8 @@ shader_type canvas_item;
 render_mode blend_mix;
 
 uniform int mode = 0;
-uniform float vignette = 0.38;     // darkening at the corners
-uniform float grain = 0.045;       // grain amplitude
+uniform float vignette = 0.24;     // subtle darkening at the corners
+uniform float grain = 0.016;       // delicate film grain
 
 void fragment() {
 	if (mode == 0) {

@@ -120,7 +120,8 @@ static func wrap_for(p: Dictionary, pt: Dictionary, secs: Dictionary) -> Diction
 	return w
 
 
-# Slides a sleeve (an arm wrap) along the arm (wrap sTop, -0.16 to 0.10 m) to where its seams start closest to the
+# Slides a sleeve (an arm wrap) along the arm (wrap sTop, -0.16 to 0.10 m; a piece that starts further down the arm, a
+# cuff below a sleeve, searches 0.16 m above to 0.10 m below its own sTop) to where its seams start closest to the
 # pieces they join, in pattern space: each seam side is sampled at 9 points and placed with its piece's wrap. Also gives
 # a set-in sleeve its cap (sleeve_cap). pieces, seams: the garment's (or the merged plan's: ids must match); secs, arms:
 # the body the garment starts on. Returns the new wrap; the piece is not changed.
@@ -163,8 +164,10 @@ static func fit_sleeve(p: Dictionary, w: Dictionary, pieces: Array, seams: Array
 		return w
 	var best := w
 	var best_gap := 1e9
-	var st := -0.16
-	while st <= 0.1001:
+	var s0 := float(w.get("sTop", 0.06))
+	var st := -0.16 if s0 <= 0.10 else s0 - 0.16
+	var st_hi := 0.10 if s0 <= 0.10 else s0 + 0.10
+	while st <= st_hi + 1e-4:
 		var w2: Dictionary = w.duplicate(true)
 		w2["sTop"] = st
 		var q3: Dictionary = p.duplicate(true)
@@ -192,7 +195,8 @@ static func _edge_point(o: Array, e: int, t: float) -> Vector2:
 
 
 # A set-in sleeve's cap: the widest row of the piece (the underarm line, the cap's two corners) when the piece narrows
-# above it by at least 3 cm of height, as {v, x0, x1}; {} for a piece without one (a tube, a cuff).
+# above it by at least 3 cm of height into a crown (its top row under half that width: drafted caps end near 12 %), as
+# {v, x0, x1}; {} for a piece without one (a tube, a cuff, a bell sleeve whose hem is its widest row).
 static func sleeve_cap(outline: Array) -> Dictionary:
 	var bb := Wrap.bbox_of(outline)
 	var best_w := -1.0
@@ -205,6 +209,9 @@ static func sleeve_cap(outline: Array) -> Dictionary:
 			best = {"v": v, "x0": float(ext[0]), "x1": float(ext[1])}
 		v += 0.002
 	if best.is_empty() or float(bb[3]) - float(best["v"]) < 0.03:
+		return {}
+	var top := row_extents(outline, float(bb[3]) - 0.002)
+	if not top.is_empty() and float(top[1]) - float(top[0]) > 0.5 * best_w:
 		return {}
 	return best
 

@@ -28,6 +28,10 @@ var blink_min := 3.0          # s between blinks
 var blink_max := 6.0
 var eye_motion := 1.0         # saccades and gaze drift
 var body_gain := 1.0          # how much of the body moves at all (BodyView lowers it when garments are on: the cloth does not follow)
+# Attention: where the head and eyes turn on top of the idle drift, radians (x to the body's left, y up). The host sets
+# `look_to`; `look` follows it the way a head does (the eyes lead).
+var look_to := Vector2.ZERO
+var look := Vector2.ZERO
 var hold_blink := -1.0        # >= 0 holds the lids at that closure (for looking at them); -1 blinks normally
 
 # outputs, after tick()
@@ -98,6 +102,7 @@ func tick(dt: float) -> void:
 	_tick_blink(dt, k)
 	_tick_gaze(dt, k)
 	_tick_arms(dt)
+	look += (look_to - look) * (1.0 - exp(-dt / 0.16))
 	_pose(k)
 
 
@@ -172,7 +177,9 @@ func _tick_gaze(dt: float, k: float) -> void:
 			_blink_next = minf(_blink_next, 0.08)                                  # a big glance is often caught in a blink
 	var drift := Vector2(_n.get_noise_2d(_t * 0.7, 51.0), _n.get_noise_2d(_t * 0.6, 71.0)) * 0.006
 	# saccades are fast: the eye is there within a few frames
-	gaze += ((_gz_target + drift) * eye_motion * k - gaze) * (1.0 - exp(-dt / 0.03))
+	var lead := (look_to - look) * 0.8 + look * 0.22                              # the eyes get there before the head does
+	var want := ((_gz_target + drift) * eye_motion * k * (1.0 - clampf(look_to.length() * 2.0, 0.0, 0.7)) + lead).clampf(-0.42, 0.42)
+	gaze += (want - gaze) * (1.0 - exp(-dt / 0.03))
 
 
 func _tick_arms(dt: float) -> void:
@@ -216,6 +223,8 @@ func _pose(k: float) -> void:
 	var hr := 0.6 * d * _nz(0.09, 7.0) * m + (0.3 * 2.4 * d * wf) * 1.0
 	_rot["neck"] = Vector3(0.4 * hp, 0.4 * hy, 0.35 * hr)
 	_rot["head"] = Vector3(0.6 * hp - 0.2 * d * b * body_gain, 0.6 * hy, 0.65 * hr)
+	_rot["neck"] = (_rot["neck"] as Vector3) + Vector3(-0.42 * look.y, 0.42 * look.x, 0.0)
+	_rot["head"] = (_rot["head"] as Vector3) + Vector3(-0.58 * look.y, 0.58 * look.x, -0.10 * look.x)
 	# arms and wrists
 	for s in ["l", "r"]:
 		var a: Vector3 = _arm[s]

@@ -1,0 +1,93 @@
+{
+  "format": "failoring-garment/1",
+  "name": "Peacock & Violet Flare Palazzo",
+  "category": "bottoms",
+  "fabric": "wool_suiting",
+  "color": "#4A2078",
+  "notes": "High-waisted tailored flare palazzo trousers in the blue/violet/green palette: fitted royal violet upper leg, sweeping into rich sapphire-indigo flared lower legs and deep emerald-green wide hem cuffs.",
+  "include": [
+    {
+      "draft": "pants",
+      "opt": {
+        "hemY": "y_knee + 0.04",
+        "ease": 0.0
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "id": "flareFL",
+      "name": "Left front flare (Sapphire)",
+      "color": "#1C4587",
+      "shape": {"kind": "trapezoid", "top": 0.184, "bottom": 0.29, "h": 0.28},
+      "wrap": {"mode": "leg", "side": "L", "theta": 0, "y": "y_knee + 0.04 - 0.28", "clear": 0.016}
+    },
+    {
+      "id": "flareBL",
+      "name": "Left back flare (Sapphire)",
+      "color": "#1C4587",
+      "shape": {"kind": "trapezoid", "top": 0.216, "bottom": 0.31, "h": 0.28},
+      "wrap": {"mode": "leg", "side": "L", "theta": 180, "y": "y_knee + 0.04 - 0.28", "clear": 0.016}
+    },
+    {
+      "id": "flareFR",
+      "name": "Right front flare (Sapphire)",
+      "color": "#1C4587",
+      "shape": {"kind": "trapezoid", "top": 0.184, "bottom": 0.29, "h": 0.28},
+      "wrap": {"mode": "leg", "side": "R", "theta": 0, "y": "y_knee + 0.04 - 0.28", "clear": 0.016}
+    },
+    {
+      "id": "flareBR",
+      "name": "Right back flare (Sapphire)",
+      "color": "#1C4587",
+      "shape": {"kind": "trapezoid", "top": 0.216, "bottom": 0.31, "h": 0.28},
+      "wrap": {"mode": "leg", "side": "R", "theta": 180, "y": "y_knee + 0.04 - 0.28", "clear": 0.016}
+    },
+    {
+      "id": "hemFL",
+      "name": "Left front hem cuff (Emerald)",
+      "color": "#0D735E",
+      "shape": {"kind": "trapezoid", "top": 0.29, "bottom": 0.34, "h": 0.14},
+      "wrap": {"mode": "leg", "side": "L", "theta": 0, "y": "y_knee + 0.04 - 0.42", "clear": 0.018}
+    },
+    {
+      "id": "hemBL",
+      "name": "Left back hem cuff (Emerald)",
+      "color": "#0D735E",
+      "shape": {"kind": "trapezoid", "top": 0.31, "bottom": 0.36, "h": 0.14},
+      "wrap": {"mode": "leg", "side": "L", "theta": 180, "y": "y_knee + 0.04 - 0.42", "clear": 0.018}
+    },
+    {
+      "id": "hemFR",
+      "name": "Right front hem cuff (Emerald)",
+      "color": "#0D735E",
+      "shape": {"kind": "trapezoid", "top": 0.29, "bottom": 0.34, "h": 0.14},
+      "wrap": {"mode": "leg", "side": "R", "theta": 0, "y": "y_knee + 0.04 - 0.42", "clear": 0.018}
+    },
+    {
+      "id": "hemBR",
+      "name": "Right back hem cuff (Emerald)",
+      "color": "#0D735E",
+      "shape": {"kind": "trapezoid", "top": 0.31, "bottom": 0.36, "h": 0.14},
+      "wrap": {"mode": "leg", "side": "R", "theta": 180, "y": "y_knee + 0.04 - 0.42", "clear": 0.018}
+    }
+  ],
+  "seams": [
+    {"a": ["frontL", "hem"], "b": ["flareFL", "top"]},
+    {"a": ["backL", "hem"], "b": ["flareBL", "top"]},
+    {"a": ["frontR", "hem"], "b": ["flareFR", "top"]},
+    {"a": ["backR", "hem"], "b": ["flareBR", "top"]},
+    {"a": ["flareFL", "right"], "b": ["flareBL", "left"]},
+    {"a": ["flareBL", "right"], "b": ["flareFL", "left"]},
+    {"a": ["flareFR", "right"], "b": ["flareBR", "left"]},
+    {"a": ["flareBR", "right"], "b": ["flareFR", "left"]},
+    {"a": ["flareFL", "bottom"], "b": ["hemFL", "top"]},
+    {"a": ["flareBL", "bottom"], "b": ["hemBL", "top"]},
+    {"a": ["flareFR", "bottom"], "b": ["hemFR", "top"]},
+    {"a": ["flareBR", "bottom"], "b": ["hemBR", "top"]},
+    {"a": ["hemFL", "right"], "b": ["hemBL", "left"]},
+    {"a": ["hemBL", "right"], "b": ["hemFL", "left"]},
+    {"a": ["hemFR", "right"], "b": ["hemBR", "left"]},
+    {"a": ["hemBR", "right"], "b": ["hemFR", "left"]}
+  ]
+}

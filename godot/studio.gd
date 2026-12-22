@@ -8,8 +8,8 @@
 #   rims   two tall strip boxes behind, left and right, drawing a bright edge down the shoulders, arms and legs
 #   top    a small box on a boom above and behind the head (hair and shoulder light)
 # Each lamp is a real light (SpotLight3D at the diffuser, inverse-square falloff) and a visible fixture whose diffuser
-# glows; every lamp that is shown casts a shadow from where it stands (rims and top throw theirs towards the camera, the
-# key throws its own back and to the right). The same lamps are painted into the sky that feeds the ambient light and the
+# glows; the key and the top lamp cast a shadow from where they stand (the top throws its own towards the camera, the
+# key back and to the right; the rims cast none, see LAMPS). The same lamps are painted into the sky that feeds the ambient light and the
 # reflections (shaders/studio_sky.gdshader). Warm pendant lamps and cool window light mix with the softboxes.
 #
 # Coordinates: the mannequin stands at the origin with its feet on y = 0, which is the top of the platform (the
@@ -27,15 +27,18 @@ const SKY_GLOW := 0.3                         # a diffuser's radiance in the sky
 
 # kind: octa (octagonal softbox, size = width), strip / box (size = width, height), vflat (size = panel width, height)
 # energy: SpotLight3D energy at the lamp; with inverse-square falloff the light on the subject is energy / distance^2.
+# The rims cast no shadow: from behind they reach the cloth's front only at a grazing angle, where their shadow maps drew
+# hard-edged dark patches all over a garment (teagan walk, Standard, 2026-11-14: gone with their shadows off, still there with
+# only the key's or only the top's off). The key and the top light keep theirs.
 const LAMPS := [
 	{"id": "key", "label": "Key softbox", "kind": "octa", "pos": Vector3(-2.25, 2.35, 2.25), "aim": Vector3(0.0, 1.15, 0.0), "size": Vector2(1.5, 1.5),
 		"color": Color(1.0, 0.955, 0.9), "energy": 8.0, "angle": 45.0, "soft": 0.9, "shadow": true, "glow": 5.0},
 	{"id": "fill", "label": "Fill (V-flat)", "kind": "vflat", "pos": Vector3(2.55, 1.2, 1.55), "aim": Vector3(0.0, 1.0, 0.0), "size": Vector2(1.2, 2.4),
 		"color": Color(1.0, 0.97, 0.94), "energy": 2.6, "angle": 75.0, "soft": 1.5, "shadow": false, "glow": 0.0},
 	{"id": "rim_l", "label": "Rim light, left", "kind": "strip", "pos": Vector3(-1.95, 1.3, -2.1), "aim": Vector3(0.0, 1.05, 0.0), "size": Vector2(0.35, 1.7),
-		"color": Color(0.93, 0.96, 1.0), "energy": 4.5, "angle": 32.0, "soft": 0.35, "shadow": true, "glow": 6.0},
+		"color": Color(0.93, 0.96, 1.0), "energy": 4.5, "angle": 32.0, "soft": 0.35, "shadow": false, "glow": 6.0},
 	{"id": "rim_r", "label": "Rim light, right", "kind": "strip", "pos": Vector3(2.05, 1.3, -1.95), "aim": Vector3(0.0, 1.05, 0.0), "size": Vector2(0.35, 1.7),
-		"color": Color(0.93, 0.96, 1.0), "energy": 3.8, "angle": 32.0, "soft": 0.35, "shadow": true, "glow": 6.0},
+		"color": Color(0.93, 0.96, 1.0), "energy": 3.8, "angle": 32.0, "soft": 0.35, "shadow": false, "glow": 6.0},
 	{"id": "top", "label": "Top light", "kind": "box", "pos": Vector3(0.0, 2.95, -0.75), "aim": Vector3(0.0, 1.45, 0.0), "size": Vector2(0.6, 0.6),
 		"color": Color(1.0, 0.97, 0.93), "energy": 1.2, "angle": 60.0, "soft": 0.4, "shadow": true, "glow": 4.0},
 ]

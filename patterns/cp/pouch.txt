@@ -1,0 +1,337 @@
+# Simple pouch - CrochetPARADE transcription of the T4.0 section 11.1 fixture.
+# Body: 15 sc across, 50 rows, flat and turned; then one border round: side seam 1,
+# front rim, side seam 2, back rim; then the strap worked off the front rim.
+# Odd rows: the first sc is the left-edge stitch L, the last sc is the right-edge stitch R.
+# Even rows: the first sc is R, the last sc is L; L1..L25 and R1..R25 are the edge stitches.
+# Expected: 50 body rows x 15 sc; border 80 sc + 1 ss; strap 80 rows x 5 sc; join 5 ss.
+16ch,turn
+sk,sc.L1,13sc,sc.R1,turn
+ch,sc.R2,13sc,sc.L2,turn
+ch,sc.L3,13sc,sc.R3,turn
+ch,sc.R4,13sc,sc.L4,turn
+ch,sc.L5,13sc,sc.R5,turn
+ch,sc.R6,13sc,sc.L6,turn
+ch,sc.L7,13sc,sc.R7,turn
+ch,sc.R8,13sc,sc.L8,turn
+ch,sc.L9,13sc,sc.R9,turn
+ch,sc.R10,13sc,sc.L10,turn
+ch,sc.L11,13sc,sc.R11,turn
+ch,sc.R12,13sc,sc.L12,turn
+ch,sc.L13,13sc,sc.R13,turn
+ch,sc.R14,13sc,sc.L14,turn
+ch,sc.L15,13sc,sc.R15,turn
+ch,sc.R16,13sc,sc.L16,turn
+ch,sc.L17,13sc,sc.R17,turn
+ch,sc.R18,13sc,sc.L18,turn
+ch,sc.L19,13sc,sc.R19,turn
+ch,sc.R20,13sc,sc.L20,turn
+ch,sc.L21,13sc,sc.R21,turn
+ch,sc.R22,13sc,sc.L22,turn
+ch,sc.L23,13sc,sc.R23,turn
+ch,sc.R24,13sc,sc.L24,turn
+ch,sc.L25,13sc,sc.R25,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+ch,15sc,turn
+sc@L25,sc@L24,sc@L23,sc@L22,sc@L21,sc@L20,sc@L19,sc@L18,sc@L17,sc@L16,sc@L15,sc@L14,sc@L13,sc@L12,sc@L11,sc@L10,sc@L9,sc@L8,sc@L7,sc@L6,sc@L5,sc@L4,sc@L3,sc@L2,sc@L1,sc@[0,14],14sc,sc@R1,sc@R2,sc@R3,sc@R4,sc@R5,sc@R6,sc@R7,sc@R8,sc@R9,sc@R10,sc@R11,sc@R12,sc@R13,sc@R14,sc@R15,sc@R16,sc@R17,sc@R18,sc@R19,sc@R20,sc@R21,sc@R22,sc@R23,sc@R24,sc@R25,sc@[50,15],14sc,ss@[%,0]
+sc@[51,30],4sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ch,5sc,turn
+ss@[51,74],ss@[51,73],ss@[51,72],ss@[51,71],ss@[51,70]
+# ---- Failoring extension lines (decision B; docs/CROCHET_DSL.md) -------------
+# CrochetPARADE can attach a seam stitch to one layer only. These links carry
+# the folded partner layer, addressed as [row,pos] = exported row id and the
+# stitch's index in that row (turning chains included, as the export writes
+# them). Side 1: border row 51, pos 0..24 = L25..L1 against L26..L50.
+#! link [51,0] [26,15] both_layers
+#! link [51,1] [27,1] both_layers
+#! link [51,2] [28,15] both_layers
+#! link [51,3] [29,1] both_layers
+#! link [51,4] [30,15] both_layers
+#! link [51,5] [31,1] both_layers
+#! link [51,6] [32,15] both_layers
+#! link [51,7] [33,1] both_layers
+#! link [51,8] [34,15] both_layers
+#! link [51,9] [35,1] both_layers
+#! link [51,10] [36,15] both_layers
+#! link [51,11] [37,1] both_layers
+#! link [51,12] [38,15] both_layers
+#! link [51,13] [39,1] both_layers
+#! link [51,14] [40,15] both_layers
+#! link [51,15] [41,1] both_layers
+#! link [51,16] [42,15] both_layers
+#! link [51,17] [43,1] both_layers
+#! link [51,18] [44,15] both_layers
+#! link [51,19] [45,1] both_layers
+#! link [51,20] [46,15] both_layers
+#! link [51,21] [47,1] both_layers
+#! link [51,22] [48,15] both_layers
+#! link [51,23] [49,1] both_layers
+#! link [51,24] [50,15] both_layers
+# Side 2: border row 51, pos 40..64 = R1..R25 against R50..R26.
+#! link [51,40] [50,1] both_layers
+#! link [51,41] [49,15] both_layers
+#! link [51,42] [48,1] both_layers
+#! link [51,43] [47,15] both_layers
+#! link [51,44] [46,1] both_layers
+#! link [51,45] [45,15] both_layers
+#! link [51,46] [44,1] both_layers
+#! link [51,47] [43,15] both_layers
+#! link [51,48] [42,1] both_layers
+#! link [51,49] [41,15] both_layers
+#! link [51,50] [40,1] both_layers
+#! link [51,51] [39,15] both_layers
+#! link [51,52] [38,1] both_layers
+#! link [51,53] [37,15] both_layers
+#! link [51,54] [36,1] both_layers
+#! link [51,55] [35,15] both_layers
+#! link [51,56] [34,1] both_layers
+#! link [51,57] [33,15] both_layers
+#! link [51,58] [32,1] both_layers
+#! link [51,59] [31,15] both_layers
+#! link [51,60] [30,1] both_layers
+#! link [51,61] [29,15] both_layers
+#! link [51,62] [28,1] both_layers
+#! link [51,63] [27,15] both_layers
+#! link [51,64] [26,1] both_layers
+# Strap end: the 5 closing sl st at row 132 are worked into the back rim
+# (their export targets); these links sew each one to the strap row 80
+# stitch at the same column, which is where the sl st sits.
+#! link [132,0] [131,1] join
+#! link [132,1] [131,2] join
+#! link [132,2] [131,3] join
+#! link [132,3] [131,4] join
+#! link [132,4] [131,5] join
+# ---- Failoring row counts (#! count [row] N; docs/CROCHET_DSL.md section 2) ----
+#! count [0] 16
+#! count [1] 15
+#! count [2] 16
+#! count [3] 16
+#! count [4] 16
+#! count [5] 16
+#! count [6] 16
+#! count [7] 16
+#! count [8] 16
+#! count [9] 16
+#! count [10] 16
+#! count [11] 16
+#! count [12] 16
+#! count [13] 16
+#! count [14] 16
+#! count [15] 16
+#! count [16] 16
+#! count [17] 16
+#! count [18] 16
+#! count [19] 16
+#! count [20] 16
+#! count [21] 16
+#! count [22] 16
+#! count [23] 16
+#! count [24] 16
+#! count [25] 16
+#! count [26] 16
+#! count [27] 16
+#! count [28] 16
+#! count [29] 16
+#! count [30] 16
+#! count [31] 16
+#! count [32] 16
+#! count [33] 16
+#! count [34] 16
+#! count [35] 16
+#! count [36] 16
+#! count [37] 16
+#! count [38] 16
+#! count [39] 16
+#! count [40] 16
+#! count [41] 16
+#! count [42] 16
+#! count [43] 16
+#! count [44] 16
+#! count [45] 16
+#! count [46] 16
+#! count [47] 16
+#! count [48] 16
+#! count [49] 16
+#! count [50] 16
+#! count [51] 81
+#! count [52] 5
+#! count [53] 6
+#! count [54] 6
+#! count [55] 6
+#! count [56] 6
+#! count [57] 6
+#! count [58] 6
+#! count [59] 6
+#! count [60] 6
+#! count [61] 6
+#! count [62] 6
+#! count [63] 6
+#! count [64] 6
+#! count [65] 6
+#! count [66] 6
+#! count [67] 6
+#! count [68] 6
+#! count [69] 6
+#! count [70] 6
+#! count [71] 6
+#! count [72] 6
+#! count [73] 6
+#! count [74] 6
+#! count [75] 6
+#! count [76] 6
+#! count [77] 6
+#! count [78] 6
+#! count [79] 6
+#! count [80] 6
+#! count [81] 6
+#! count [82] 6
+#! count [83] 6
+#! count [84] 6
+#! count [85] 6
+#! count [86] 6
+#! count [87] 6
+#! count [88] 6
+#! count [89] 6
+#! count [90] 6
+#! count [91] 6
+#! count [92] 6
+#! count [93] 6
+#! count [94] 6
+#! count [95] 6
+#! count [96] 6
+#! count [97] 6
+#! count [98] 6
+#! count [99] 6
+#! count [100] 6
+#! count [101] 6
+#! count [102] 6
+#! count [103] 6
+#! count [104] 6
+#! count [105] 6
+#! count [106] 6
+#! count [107] 6
+#! count [108] 6
+#! count [109] 6
+#! count [110] 6
+#! count [111] 6
+#! count [112] 6
+#! count [113] 6
+#! count [114] 6
+#! count [115] 6
+#! count [116] 6
+#! count [117] 6
+#! count [118] 6
+#! count [119] 6
+#! count [120] 6
+#! count [121] 6
+#! count [122] 6
+#! count [123] 6
+#! count [124] 6
+#! count [125] 6
+#! count [126] 6
+#! count [127] 6
+#! count [128] 6
+#! count [129] 6
+#! count [130] 6
+#! count [131] 6
+#! count [132] 5

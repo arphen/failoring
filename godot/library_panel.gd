@@ -107,6 +107,12 @@ func refresh() -> void:
 	_save_name.placeholder_text = "Name (%s)" % _ed.current_garment_name()
 
 
+# After a pattern edit: the cards are as they were (they follow the body and the library's files), only the name is new.
+func refresh_name() -> void:
+	if _ed != null:
+		_save_name.placeholder_text = "Name (%s)" % _ed.current_garment_name()
+
+
 func set_status(text: String) -> void:
 	_status.text = text
 

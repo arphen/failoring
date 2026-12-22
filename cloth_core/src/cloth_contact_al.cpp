@@ -24,22 +24,40 @@
 
 namespace fl {
 
-Real ClothSolver::alEnergy() const {
+Real ClothSolver::alEnergy(Real h, int substeps) const {
     if (!collider_) return 0;
     const int N = vertexCount();
+    const bool cdamp = p_.contactDamping > 0 && h > 0;
+    const Real cdFactor = cdamp ? (p_.contactDamping / h) : Real(0);
+    const Real invS = Real(1) / std::max(1, substeps > 0 ? substeps : p_.substeps);
+    const bool moving = colliderDisp_.size() == x_.size();
     Real E = 0;
     for (int i = 0; i < N; ++i) {
         if (w_[i] == 0) continue;
         Vec3 nrm;
         const Real g = collider_->eval(x_[i], nrm) - radius_[i];
         const Real lam = alLambda_[i], rho = alRho_[i];
-        E += (lam - rho * g > 0) ? -lam * g + 0.5 * rho * g * g : -lam * lam / (2 * rho);
+        if (lam - rho * g > 0) {
+            E += -lam * g + 0.5 * rho * g * g;
+            if (cdamp) {
+                Vec3 dx = x_[i] - xPrev_[i];
+                if (moving) dx = dx - colliderDisp_[i] * invS;
+                const Real dn = dot(dx, contactN_[i]);
+                E += 0.5 * cdFactor * rho * dn * dn;
+            }
+        } else {
+            E += -lam * lam / (2 * rho);
+        }
     }
     return E;
 }
 
-void ClothSolver::alAssemble() {
+void ClothSolver::alAssemble(Real h, int substeps) {
     const int N = vertexCount();
+    const bool cdamp = p_.contactDamping > 0 && h > 0;
+    const Real cdFactor = cdamp ? (p_.contactDamping / h) : Real(0);
+    const Real invS = Real(1) / std::max(1, substeps > 0 ? substeps : p_.substeps);
+    const bool moving = colliderDisp_.size() == x_.size();
     for (int i = 0; i < N; ++i) {
         if (w_[i] == 0 || !collider_) continue;
         const Real g = contactPhi_[i];
@@ -51,7 +69,16 @@ void ClothSolver::alAssemble() {
         // where the energy is flat, so each Newton step was ~1/(1+contactALStiffness) of the needed one.)
         if (f > 0) {
             grad_[i] -= nrm * f;
-            K_.val[K_.diag[i]].addOuter(nrm, nrm, rho);
+            Real kn = rho;
+            if (cdamp) {
+                Vec3 dx = x_[i] - xPrev_[i];
+                if (moving) dx = dx - colliderDisp_[i] * invS;
+                const Real dn = dot(dx, nrm);
+                const Real kd = cdFactor * rho;
+                grad_[i] += nrm * (kd * dn);
+                kn += kd;
+            }
+            K_.val[K_.diag[i]].addOuter(nrm, nrm, kn);
         }
     }
 }

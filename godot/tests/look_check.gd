@@ -172,7 +172,11 @@ func _init() -> void:
 			if Vector2(l.position.x, l.position.z).dot(Vector2(ax.x, ax.z)) >= 0.0:
 				away = false
 	_check(aimed, "every lamp points at its aim")
-	_check(shadowed == Studio.LAMPS.size() - 1 and not (lights["fill"] as Light3D).shadow_enabled, "every lamp casts a shadow except the fill's bounce card")
+	var shadow_match := true
+	for lamp in Studio.LAMPS:
+		if (lights[lamp["id"]] as Light3D).shadow_enabled != bool(lamp["shadow"]):
+			shadow_match = false
+	_check(shadow_match and shadowed >= 1 and not (lights["fill"] as Light3D).shadow_enabled, "each lamp's shadow matches its definition (fill and rims off)")
 	_check(away, "every shadow falls away from its lamp, across the subject")
 	_check((st["fixtures"] as Array).size() == Studio.LAMPS.size(), "a visible fixture per lamp")
 	# a lamp can be switched off and on again: its light, the glow of its diffuser and its share of the sky follow

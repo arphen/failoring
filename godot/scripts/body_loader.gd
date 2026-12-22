@@ -31,6 +31,9 @@ var _shown: PackedVector3Array = PackedVector3Array()    # positions currently i
 var _skin: Dictionary = {}
 var _drawn_idx := PackedInt32Array()   # the drawn mesh's triangles (skin "drawn"), winding flipped like _draw_idx
 var eyes: Node3D = null
+var lashes: Node3D = null       # lashes.gd: 3D curved eyelashes attached to the lid margins
+var _lash_col: Color = Color(-1, -1, -1)
+var hair: Node3D = null         # hair.gd, when a likeness's long hair is shown (set_long_hair)
 
 # The idle layer (idle.gd): breathing, weight shifts, micro motion, blinks and gaze. The mesh is not rebuilt for it: the skin
 # shader skins it again with one small transform per bone (a 24 x 3 float texture) and displaces the chest for the breath.
@@ -38,6 +41,11 @@ var idle: RefCounted = null          # FailoringIdle; null: the body is still
 var idle_pose_on := true             # the host turns the bone motion off while the drawn pose is not a standing one (a walk)
 var idle_paused := false             # a render steps the idle layer itself, once per frame (render_mode.gd)
 var breath_gain := 1.0               # the host lowers it when garments are on (the cloth does not follow the chest)
+const LifeShapes = preload("res://life_shapes.gd")
+const FACE_RATE := 7.0               # per second: how fast an expression comes and goes
+var face_to := {}                    # life_shapes.gd face shape -> weight: the expression to go to
+var _face := {}                      # the one drawn now
+var _raw := PackedVector3Array()     # the pose last given to show_pose, without the expression
 var _idle_img: Image
 var _idle_tex: ImageTexture
 var _idle_mat: ShaderMaterial
@@ -74,6 +82,27 @@ func show_standing() -> void:
 	_build(standing)
 
 
+# Long hair (hair.gd) on or off: m is the body data (body_data.json, BodyGen.load_data), colour the hair's. Built from
+# the body as it is drawn next (the standing body, normally). Needs the skin data (set_skin_data: the eye anchors).
+func set_long_hair(on: bool, m: Dictionary = {}, colour: Color = Color(0.31, 0.24, 0.18)) -> void:
+	if not on or _skin.is_empty() or m.is_empty():
+		if hair != null:
+			hair.queue_free()
+			hair = null
+		return
+	if hair == null:
+		hair = preload("res://hair.gd").new()
+		hair.name = "Hair"
+		add_child(hair)
+	hair.setup(_skin.get("eyes", {}), m["base"], m["tris"], int(m["nb"]))
+	hair.set_color(colour)
+	_lash_col = colour
+	if lashes != null:
+		lashes.set_color(colour)
+	if not _shown.is_empty():
+		hair.follow(_shown)
+
+
 # Per-vertex skin attributes and eyes (skin.gd build output). Used while the vertex count matches.
 func set_skin_data(skin: Dictionary) -> void:
 	_skin = skin
@@ -82,6 +111,13 @@ func set_skin_data(skin: Dictionary) -> void:
 		eyes.name = "Eyes"
 		add_child(eyes)
 	eyes.setup(skin.get("eyes", {}))
+	if lashes == null:
+		lashes = preload("res://lashes.gd").new()
+		lashes.name = "Lashes"
+		add_child(lashes)
+	lashes.setup(skin.get("eyes", {}))
+	if _lash_col.r >= 0.0:
+		lashes.set_color(_lash_col)
 	_drawn_idx = PackedInt32Array()
 	var cur := _shown
 	_shown = PackedVector3Array()
@@ -95,7 +131,7 @@ func set_skin_data(skin: Dictionary) -> void:
 # body and the collider stay in sync).
 func show_pose(v: PackedVector3Array) -> void:
 	walking = false
-	if v.size() == _shown.size() and v == _shown:
+	if v.size() == _raw.size() and v == _raw:
 		return
 	_build(v)
 
@@ -153,9 +189,48 @@ func _idle_step(delta: float) -> void:
 	m.set_shader_parameter("blink", idle.blink)
 	if eyes != null:
 		eyes.idle(idle.gaze, head)
+	if lashes != null:
+		var lr = m.get_shader_parameter("lid_rest")
+		if lr is Vector2:
+			lashes.set_lid_rest(lr)
+		lashes.idle(idle.blink, head)
+	if hair != null:
+		hair.idle(head)
+
+
+# The expression moves towards face_to; the mesh is rebuilt only while it changes.
+func _face_step(delta: float) -> void:
+	if _face.is_empty() and face_to.is_empty():
+		return
+	var k := 1.0 - exp(-delta * FACE_RATE)
+	var moved := false
+	for n in face_to:
+		if not _face.has(n):
+			_face[n] = 0.0
+	for n in _face.keys():
+		var tgt := float(face_to.get(n, 0.0))
+		var cur := float(_face[n])
+		if absf(tgt - cur) < 0.012:
+			if tgt == 0.0:
+				_face.erase(n)
+				moved = true
+			elif cur != tgt:
+				_face[n] = tgt
+				moved = true
+			continue
+		_face[n] = lerpf(cur, tgt, k)
+		moved = true
+	if moved and not _raw.is_empty():
+		_build(_raw)
+
+
+# The joints of the pose being drawn, for the idle layer (the head turns about this neck, not the standing one).
+func set_joints(joints: Dictionary) -> void:
+	_rig_joints = joints
 
 
 func _process(delta: float) -> void:
+	_face_step(delta)
 	if idle != null:
 		_idle_step(delta)
 	if not walking or frames.is_empty():
@@ -236,7 +311,16 @@ static func parse_walk(path: String, ref: PackedVector3Array) -> Dictionary:
 # Rebuilds the surface from vertex positions. Normals are area-weighted face normals from the original (outward)
 # winding; the index order is reversed afterwards when flip_winding is set. Creating a surface per frame is simple;
 # for speed later, update the vertex buffer with RenderingServer instead.
-func _build(verts: PackedVector3Array) -> void:
+func _build(raw: PackedVector3Array) -> void:
+	_raw = raw
+	var verts := raw
+	if eyes != null:
+		eyes.follow(raw)          # by the face at rest: a raised lid does not move the eyeball
+	if not _face.is_empty() and not _skin.is_empty() and int(_skin["n"]) == raw.size():
+		var hb := Basis.IDENTITY
+		if eyes != null and eyes.visible and not (eyes._frame as Dictionary).is_empty():
+			hb = eyes._frame["l"]["hb"]       # the head's turn since the rest pose
+		verts = LifeShapes.add(raw.duplicate(), _face, hb)
 	var n := PackedVector3Array()
 	n.resize(verts.size())
 	for t in range(0, indices.size(), 3):
@@ -298,9 +382,16 @@ func _build(verts: PackedVector3Array) -> void:
 		arrays[Mesh.ARRAY_INDEX] = _draw_idx
 	_mesh.clear_surfaces()
 	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
-	_shown = verts
-	if eyes != null:
-		eyes.follow(verts)
+	_shown = raw
+	if lashes != null:
+		var sm := material_override as ShaderMaterial
+		if sm != null:
+			var lr = sm.get_shader_parameter("lid_rest")
+			if lr is Vector2:
+				lashes.set_lid_rest(lr)
+		lashes.follow(verts)
+	if hair != null:
+		hair.follow(verts)
 
 
 # Triangle topology changed: the flipped draw order is rebuilt on the next _build.
@@ -308,3 +399,4 @@ func _set_topology(tris: PackedInt32Array) -> void:
 	indices = tris
 	_draw_idx = PackedInt32Array()
 	_shown = PackedVector3Array()
+	_raw = PackedVector3Array()

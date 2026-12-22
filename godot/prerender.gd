@@ -12,6 +12,7 @@ extends RefCounted
 
 const PlanLoader = preload("res://plan_loader.gd")
 const MAGIC := "FLSHOW01"
+const GPU_VERSION := 3      # renders on the GPU solver: 2 = the body moves through the frame (contact per substep), 3 = knit strain limit 20 %, sewing without momentum (renders cached before it show the garment sliding off)
 const VERSION := 2          # 2: display mesh with two subdivision levels (more vertices). Bump when the solver setup, the scenario data or the file format changes
 const LEAD := 0.5           # seconds the body moves from the standing pose into the scenario's first pose
 const SIM_DT := 1.0 / 60.0
@@ -31,9 +32,14 @@ var _started_ms := 0
 
 # The cache key of a render: everything its frames depend on.
 static func key_for(inp: Dictionary, sc: Dictionary) -> String:
-	var text := JSON.stringify({"v": VERSION, "plan": inp["plan"], "fabric": inp["fabric_id"], "quality": inp["quality_key"],
+	var d := {"v": VERSION, "plan": inp["plan"], "fabric": inp["fabric_id"], "quality": inp["quality_key"],
 		"body": inp["body_key"], "collide": inp["collide"], "seam": inp["seam_stiffness"], "ramp": inp["ramp_frames"],
-		"scenario": sc["id"], "duration": sc["duration"], "frames": sc["frames"]})
+		"scenario": sc["id"], "duration": sc["duration"], "frames": sc["frames"]}
+	if String(sc.get("rev", "")) != "":
+		d["rev"] = sc["rev"]  # the motion's fingerprint (export_scenarios.js): a re-exported motion is simulated again
+	if bool((inp["quality"] as Dictionary).get("gpu", false)):
+		d["gpu"] = GPU_VERSION  # only when set, so the keys of CPU renders made before the GPU solver stay the same
+	var text := JSON.stringify(d)
 	return text.sha256_text()
 
 
@@ -125,12 +131,16 @@ func work(job: Dictionary) -> Dictionary:
 
 	# 1. settle on the standing body (what the Sew button does in the editor)
 	var settle: int = int(q["frames"])
+	if job.has("on_frame"):
+		(job["on_frame"] as Callable).call(sim, built, "built", 0, stand)
 	for f in range(1, settle + 1):
 		if _is_cancelled():
 			return _fail("cancelled")
 		if ramp > 0 and f <= ramp + 1:
 			sim.set_param("gravity_y", -9.81 * minf(1.0, pow(float(f) / float(ramp), 2.0)))
 		sim.step(1)
+		if job.has("on_frame"):   # probes (tests/render_probe.gd): what the cloth does frame by frame
+			(job["on_frame"] as Callable).call(sim, built, "settle", f, stand)
 		_report("settle", float(f) / float(settle) * 0.25)
 
 	# 2. props: the scenario's boxes and chair parts are colliders of the solver
@@ -175,6 +185,8 @@ func work(job: Dictionary) -> Dictionary:
 			for i in moving:
 				sim.set_box_prop(i, centers[i]["transform"])
 		sim.step(1)
+		if job.has("on_frame"):
+			(job["on_frame"] as Callable).call(sim, built, "run", k, verts)
 		var disp := sim.get_display_positions(DISPLAY_MARGIN)
 		var nrm := sim.get_display_normals(disp)
 		nverts = disp.size()

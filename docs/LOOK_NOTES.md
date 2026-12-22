@@ -5,6 +5,23 @@ or a test number. Files: `godot/studio.gd`, `godot/skin.gd`, `godot/eyes.gd`, `g
 `eye.gdshader`, `studio_sky.gdshader`, `cloth.gdshader`; checks `godot/tests/look_check.gd` (headless) and
 `godot/tests/look_shot.gd` (renders, needs a window).
 
+## 2026-12-22: she puts it on herself, and likes it (`dressing.gd`, `life_shapes.gd`)
+
+Between Arrange and Fit (tl 1 to 2) the panels no longer just fly in: the mannequin dresses. One act per garment, in outfit order:
+`over` (tops and dresses closed in front: arms up, it slides over the head), `coat` (open fronts: one arm, the other arm, a shrug, the
+hands close it), `pull` (skirts and trousers: she bends and pulls the waistband up). `_classify` picks the act from the start pose.
+
+* A sleeve is kept in arm coordinates (distance along the arm, offset round it), so sliding it on is one number and it stays round
+  a moving arm. Everything ends exactly on the simulation's start (cloth `p2`, body `_start_v3`): the solver sees no difference.
+* After the drape, standing, she turns and looks at herself (`admire_rot`, 4.2 s). That is a real moving body for the solver.
+* `life_shapes.gd`: expressions and hand poses as vertex offsets, made by `tools/make_life_shapes.py` from MakeHuman's CC0 expression
+  units and finger rig. `body_node.face_to` is the expression to go to, `idle.look_to` where she looks. The resting hands are relaxed.
+* The mouth is only painted inside: opened wide it shows, so the big smile keeps the lips nearly closed.
+* `bodysuit` in `skin.gdshader` (off): a plain bodysuit for pictures to show around.
+
+Checks: `tests/dressing_check.tscn` (headless: starts and ends in the right place, no jumps, feet on the floor);
+`tests/dressing_shot.tscn` (pictures, or a film with `FL_FILM=12`). Not run: the GPU solver, the frame rate on the Mac.
+
 ## 2026-10-16: tailor's studio, real lighting, idle life, face (this supersedes the cove below)
 
 Godot 4.3 stable, Forward+ (Vulkan 1.2, MoltenVK on an Apple M3). Checks: `look_check.gd` (41), `idle_check.gd` (headless numbers for
@@ -221,3 +238,27 @@ softbox a blot over a third of the iris), the sky reflections give the softboxes
 * Frame time on a GPU. The skin shader evaluates seven value-noise octaves per pixel; the body view gathers 14.5k drawn
   vertices per frame in GDScript (a few ms).
 * A real photographic skin (see above).
+
+## Face likeness (face.gd, hair.gd, tools/face/)
+
+A face made from the wearer's photos: Body tab > Look > Face "Mine", Hair "Long (mine)", Eyes "Mine (from the photos)".
+`tools/face/build_face.sh <id> <front photo> [<hair-down photo>] [more]` writes `~/Documents/Failoring/faces/<id>/`
+(outside the repository and the app data; nothing is uploaded). Measured on the first one (6 phone photos):
+
+- **Shape** (`fit_shape.py`): MediaPipe landmarks on the photo and on a render of the mannequin's head
+  (`tests/face_capture.gd`); their aligned difference, spread over the head by a thin-plate spline, is a per-vertex offset
+  of the base mesh that `BodyGen.generate` adds (scaled with the head). Landmark error to the photo, as a share of the eye
+  span: mannequin 2.6 %, first fit 1.9 %, one refinement 1.2 % (further steps only add the detector's noise). The inner
+  lips are fitted too, tucked 3 mm back: that closes the base mesh's parted mouth without folding the lips.
+- **Skin** (`bake_skin.py`): the front photo projected (solvePnP from the landmarks, 13.5 px mean error on an 880 px face)
+  into MakeHuman's UV layout, the broad ceiling-light shading divided out, alpha by how squarely each point faced the
+  camera (full to 45 degrees, none from 80). The skin shader lays it over the albedo with a gain to the body's tone;
+  where it covers, the painted brows, lips, crop and the mouth's cavity and teeth give way.
+- **Hair** (`hair.gd`): generated from the body: a cap over the skin shader's scalp mask, and two layers of wavy ribbons
+  that follow the head's outline down and never move in under it (at most 3.5 mm out per cm at the sides, 8 behind, so
+  they pass behind the shoulders' top instead of splintering over them). Opaque with cut-out edges (blended, the studio's
+  screen-space reflections made it read as glass). Weakest from behind: the ribbon ends look shredded.
+- **Iris and hair colour**: sampled from the photos (`face.json`); a photographed iris reads dark and is lifted to a
+  believable lightness, keeping its hue.
+
+Checks: `tests/face_check.tscn` (synthetic face: only its vertices move, scaled with the head; key; fallbacks; the hairline).

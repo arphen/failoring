@@ -1,13 +1,21 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "crochet_bindings.h"
 #include "failoring_sim.h"
+#include "yarn_bindings.h"
+#include "yarn_sim_bindings.h"
 
 using namespace godot;
 
 static void initialize_failoring(ModuleInitializationLevel level) {
     if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
     GDREGISTER_CLASS(FailoringSim);
+    GDREGISTER_CLASS(CrochetPattern);
+    GDREGISTER_CLASS(CrochetScene);
+    GDREGISTER_CLASS(CrochetCalibration);
+    GDREGISTER_CLASS(YarnSession);
+    GDREGISTER_CLASS(YarnSimSession);
 }
 static void uninitialize_failoring(ModuleInitializationLevel level) { (void)level; }
 
