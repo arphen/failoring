@@ -74,15 +74,30 @@ def main():
     face_w = np.linalg.norm(pl[234, :2] - pl[454, :2])
     print(f'camera: {len(obj)} points, reprojection {err.mean():.1f} px mean, {err.max():.1f} max; face {face_w:.0f} px wide')
 
-    # 2. flatten the broad shading
+    # 2. gently flatten broad directional illumination while excluding dark eyes/brows/lips so they never get pale halos
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
     L = lab[:, :, 0]
-    blur = cv2.GaussianBlur(L, (0, 0), 0.06 * face_w)
     hull = cv2.convexHull(pl[:, :2].astype(np.int32))
     fmask = np.zeros((h, w), np.uint8)
     cv2.fillConvexPoly(fmask, hull, 1)
-    mean_l = L[fmask > 0].mean()
-    lab[:, :, 0] = np.clip(L / np.maximum(blur, 1.0) * mean_l, 0, 255)
+    feat_mask = np.zeros((h, w), np.float32)
+    feat_polys = [
+        [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
+        [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466],
+        [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146],
+        [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
+        [300, 293, 334, 296, 336, 285, 295, 282, 283, 276],
+    ]
+    for fp in feat_polys:
+        pts_p = np.round(pl[fp, :2]).astype(np.int32)
+        cv2.fillPoly(feat_mask, [pts_p], 1.0)
+    feat_mask = cv2.GaussianBlur(feat_mask, (0, 0), max(2.0, 0.015 * face_w))
+    skin_w = fmask.astype(np.float32) * (1.0 - np.clip(feat_mask * 1.4, 0.0, 1.0))
+    sig = max(4.0, 0.16 * face_w)
+    blur = cv2.GaussianBlur(L * skin_w, (0, 0), sig) / np.maximum(cv2.GaussianBlur(skin_w, (0, 0), sig), 1e-4)
+    mean_l = float(np.median(L[skin_w > 0.5])) if (skin_w > 0.5).any() else float(L[fmask > 0].mean())
+    L_flat = np.clip(L / np.maximum(blur, 1.0) * mean_l, 0, 255)
+    lab[:, :, 0] = np.clip(0.35 * L + 0.65 * L_flat, 0, 255)
     flat = cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
 
     # per body vertex: photo pixel, facing weight, face region

@@ -239,6 +239,7 @@ func _tick() -> void:
 		Look.focus(_cam.position.distance_to(s[2]))
 	# a few frames for the sky radiance, shadows and TAA to settle
 	if _frames >= 40:
+		RenderingServer.force_draw(false)
 		var img := _vp.get_texture().get_image()
 		var path := "%s/look_%s.png" % [_out, s[0]]
 		img.save_png(path)

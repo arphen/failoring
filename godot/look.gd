@@ -12,7 +12,7 @@ const Studio = preload("res://studio.gd")
 
 # ---- 3D scene: a tailor's studio (studio.gd builds the room, the props and the lighting rig; the lamps are listed there)
 const BG := Color("#0c0d0f")            # behind the room (never seen: the room is closed), and the pane's backdrop
-const EXPOSURE := 0.8                   # filmic tone mapping (ACES pushed bright skin to orange where lamps overlap)
+const EXPOSURE := 0.83                  # filmic tone mapping (balanced so fair skin reads luminous and sculpted)
 const AMBIENT := 0.2                    # diffuse light from the studio sky when the global illumination does the bounce
 const AMBIENT_NOGI := 0.5               # ... and when it is off (low quality): a flat fill instead of the bounce
 const GLOW := 0.16                      # bloom round the glowing diffusers (a lens sees them as very bright)
@@ -28,8 +28,9 @@ const REGIONS := "res://assets/skin/regions.png"     # MPFB2 region masks (tools
 # Skin tones for the mannequin (Body tab): albedo, the blood tint under it, and melanin (how much the redness shows).
 # Albedos follow measured skin reflectance (light skin about 0.6 in red, dark skin about 0.1-0.15), slightly desaturated.
 const SKIN_TONES := {
-	"porcelain": {"label": "Porcelain", "tone": Color("#f0d5c4"), "under": Color("#e0645a"), "melanin": 0.1},
-	"light": {"label": "Light", "tone": Color("#e3bea3"), "under": Color("#db5c4c"), "melanin": 0.25},
+	"porcelain": {"label": "Porcelain", "tone": Color("#f8e6dc"), "under": Color("#e46a62"), "melanin": 0.08},
+	"fair": {"label": "Fair", "tone": Color("#f5dcd0"), "under": Color("#e2685e"), "melanin": 0.14},
+	"light": {"label": "Light", "tone": Color("#ebd0bc"), "under": Color("#db5c4c"), "melanin": 0.25},
 	"medium": {"label": "Medium", "tone": Color("#c99a78"), "under": Color("#c8503e"), "melanin": 0.45},
 	"olive": {"label": "Olive", "tone": Color("#b48a63"), "under": Color("#b8523a"), "melanin": 0.55},
 	"tan": {"label": "Tan", "tone": Color("#9a6c4c"), "under": Color("#a84a36"), "melanin": 0.7},
@@ -73,24 +74,40 @@ const QUALITY := {
 		"ssao": true, "ssao_q": 1, "ssao_half": true, "weave": true, "ao": true, "heavy_every": 3, "sss": false, "skin_detail": 1.0,
 		"gi": true, "gi_cascades": 2, "gi_cell": 0.15, "ssil": false, "ssr": true, "dof": true, "probe": true},
 	"high": {"shadow_map": 4096, "shadow_filter": 4, "msaa": 2, "taa": false, "fxaa": false, "glow": true,
-		"ssao": true, "ssao_q": 3, "ssao_half": false, "weave": true, "ao": true, "heavy_every": 2, "sss": true, "skin_detail": 1.0,
+		"ssao": true, "ssao_q": 3, "ssao_half": false, "weave": true, "ao": true, "heavy_every": 2, "sss": false, "skin_detail": 1.0,
 		"gi": true, "gi_cascades": 3, "gi_cell": 0.1, "ssil": true, "ssr": true, "dof": true, "probe": true},
 }
 
-# Per-fabric look (ids from materials/fabrics.json). pattern: 0 plain, 1 twill, 2 satin, 3 knit, 4 nap, 5 smooth.
-# freq: weave cycles per metre of pattern (u,v); amp: weave height in metres; rough/spec: surface gloss;
-# sheen: grazing-angle light (fibre fuzz); back: light passing through the thin cloth from behind.
+# Per-fabric look (ids from materials/fabrics.json).
+#   pattern: 0 plain, 1 twill, 2 satin, 3 knit, 4 wool/nap, 5 leather, 6 crepe, 7 linen, 8 fleece/velour
+#   freq/amp: micro weave cycles per metre and relief height (m); macro: distance-persistent grain/slub/heather strength
+#   rough/spec/aniso: GGX surface roughness, dielectric specular scale, and yarn-grain anisotropy (silk/twill)
+#   sheen/sheen_rough/sheen_tint: Charlie microfiber sheen; back: warm backlit translucency
+#   thick: solidified display shell thickness (m) for realistic hems, necklines, cuffs and lapels
+#   stitch: seam/hem lockstitch visibility (0 none .. 0.75 contrast denim topstitch); stitch_col: optional contrast colour
 const FABRIC_LOOK := {
-	"cotton_poplin": {"pattern": 0, "freq": 350.0, "amp": 0.00010, "rough": 0.70, "spec": 0.22, "sheen": 0.30, "back": 0.15},
-	"cotton_crepe": {"pattern": 0, "freq": 300.0, "amp": 0.00018, "rough": 0.85, "spec": 0.08, "sheen": 0.20, "back": 0.15},
-	"denim_12oz": {"pattern": 1, "freq": 170.0, "amp": 0.00022, "rough": 0.80, "spec": 0.12, "sheen": 0.20, "back": 0.05},
-	"linen_medium": {"pattern": 0, "freq": 240.0, "amp": 0.00016, "rough": 0.85, "spec": 0.10, "sheen": 0.20, "back": 0.20},
-	"wool_suiting": {"pattern": 4, "freq": 200.0, "amp": 0.00012, "rough": 0.90, "spec": 0.08, "sheen": 0.45, "back": 0.12},
-	"silk_charmeuse": {"pattern": 2, "freq": 500.0, "amp": 0.00001, "rough": 0.30, "spec": 0.60, "sheen": 0.20, "back": 0.35},
-	"polyester_chiffon": {"pattern": 0, "freq": 400.0, "amp": 0.00001, "rough": 0.50, "spec": 0.30, "sheen": 0.10, "back": 0.45},
-	"canvas_heavy": {"pattern": 0, "freq": 220.0, "amp": 0.00025, "rough": 0.90, "spec": 0.05, "sheen": 0.15, "back": 0.04},
-	"cotton_jersey": {"pattern": 3, "freq": 200.0, "amp": 0.00014, "rough": 0.80, "spec": 0.10, "sheen": 0.35, "back": 0.10},
-	"lambskin_leather": {"pattern": 5, "freq": 60.0, "amp": 0.00002, "rough": 0.40, "spec": 0.45, "sheen": 0.10, "back": 0.00},
+	"cotton_poplin": {"pattern": 0, "freq": 340.0, "amp": 0.00010, "macro": 0.40, "rough": 0.84, "spec": 0.10, "aniso": 0.05,
+		"sheen": 0.28, "sheen_rough": 0.58, "sheen_tint": 0.65, "back": 0.14, "thick": 0.0011, "stitch": 0.28},
+	"cotton_crepe": {"pattern": 6, "freq": 280.0, "amp": 0.00019, "macro": 0.65, "rough": 0.92, "spec": 0.04, "aniso": 0.0,
+		"sheen": 0.24, "sheen_rough": 0.64, "sheen_tint": 0.78, "back": 0.14, "thick": 0.0012, "stitch": 0.22},
+	"denim_12oz": {"pattern": 1, "freq": 175.0, "amp": 0.00024, "macro": 0.78, "rough": 0.86, "spec": 0.09, "aniso": 0.22,
+		"sheen": 0.24, "sheen_rough": 0.62, "sheen_tint": 0.60, "back": 0.03, "thick": 0.0020, "stitch": 0.72, "stitch_col": Color("#c89038")},
+	"linen_medium": {"pattern": 7, "freq": 230.0, "amp": 0.00018, "macro": 0.80, "rough": 0.88, "spec": 0.07, "aniso": 0.08,
+		"sheen": 0.24, "sheen_rough": 0.62, "sheen_tint": 0.70, "back": 0.18, "thick": 0.0013, "stitch": 0.28},
+	"wool_suiting": {"pattern": 4, "freq": 210.0, "amp": 0.00014, "macro": 0.62, "rough": 0.92, "spec": 0.05, "aniso": 0.08,
+		"sheen": 0.42, "sheen_rough": 0.68, "sheen_tint": 0.82, "back": 0.06, "thick": 0.0018, "stitch": 0.22},
+	"silk_charmeuse": {"pattern": 2, "freq": 460.0, "amp": 0.000015, "macro": 0.35, "rough": 0.36, "spec": 0.65, "aniso": 0.70,
+		"sheen": 0.28, "sheen_rough": 0.40, "sheen_tint": 0.65, "back": 0.30, "thick": 0.0007, "stitch": 0.0},
+	"polyester_chiffon": {"pattern": 0, "freq": 380.0, "amp": 0.000015, "macro": 0.25, "rough": 0.56, "spec": 0.24, "aniso": 0.15,
+		"sheen": 0.18, "sheen_rough": 0.44, "sheen_tint": 0.55, "back": 0.48, "thick": 0.0005, "stitch": 0.0},
+	"canvas_heavy": {"pattern": 0, "freq": 210.0, "amp": 0.00026, "macro": 0.68, "rough": 0.92, "spec": 0.05, "aniso": 0.0,
+		"sheen": 0.20, "sheen_rough": 0.66, "sheen_tint": 0.72, "back": 0.02, "thick": 0.0022, "stitch": 0.42},
+	"cotton_jersey": {"pattern": 3, "freq": 200.0, "amp": 0.00016, "macro": 0.55, "rough": 0.90, "spec": 0.05, "aniso": 0.05,
+		"sheen": 0.36, "sheen_rough": 0.64, "sheen_tint": 0.78, "back": 0.08, "thick": 0.0014, "stitch": 0.20},
+	"lambskin_leather": {"pattern": 5, "freq": 75.0, "amp": 0.00008, "macro": 0.55, "rough": 0.40, "spec": 0.68, "aniso": 0.0,
+		"sheen": 0.08, "sheen_rough": 0.48, "sheen_tint": 0.50, "back": 0.00, "thick": 0.0018, "stitch": 0.40},
+	"wellness_fleece": {"pattern": 8, "freq": 240.0, "amp": 0.00022, "macro": 0.75, "rough": 0.96, "spec": 0.02, "aniso": 0.0,
+		"sheen": 0.58, "sheen_rough": 0.38, "sheen_tint": 0.85, "back": 0.02, "thick": 0.0032, "stitch": 0.0},
 }
 
 # ---- UI (style.css)
@@ -408,21 +425,37 @@ static func set_face(m: ShaderMaterial, id: String) -> void:
 	if tex == null:
 		m.set_shader_parameter("use_face", 0.0)
 		return
-	# the face skin's average colour: the well covered texels (alpha > 0.9) of a small copy
-	var img := tex.get_image().duplicate() as Image
+	# the face skin's representative cheek/forehead colour: take the 45th..85th luminance percentile of covered texels
+	# (leaving out dark eyebrows, lashes and lipstick so they do not pull the gain artificially bright or colour-shifted)
+	var raw_img := tex.get_image()
+	if raw_img == null:
+		m.set_shader_parameter("use_face", 0.0)
+		return
+	var img := raw_img.duplicate() as Image
 	img.resize(128, 128, Image.INTERPOLATE_BILINEAR)
-	var acc := Color(0, 0, 0)
-	var cnt := 0
+	var samples := []
 	for y in 128:
 		for x in 128:
 			var c := img.get_pixel(x, y)
 			if c.a > 0.9:
-				acc += c
-				cnt += 1
-	var avg: Color = acc / maxf(1.0, float(cnt))
+				samples.append([c.get_luminance(), c])
+	var avg := Color(0.75, 0.62, 0.55)
+	if not samples.is_empty():
+		samples.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+		var i0 := int(samples.size() * 0.45)
+		var i1 := maxi(i0 + 1, int(samples.size() * 0.85))
+		var acc := Color(0, 0, 0)
+		for k in range(i0, i1):
+			acc += samples[k][1] as Color
+		avg = acc / float(i1 - i0)
 	var tone: Color = m.get_shader_parameter("tone")
+	var tone_lin := tone.srgb_to_linear()
+	var avg_lin := avg.srgb_to_linear()
 	m.set_shader_parameter("face_tex", tex)
-	m.set_shader_parameter("face_gain", Vector3(tone.r / maxf(avg.r, 0.02), tone.g / maxf(avg.g, 0.02), tone.b / maxf(avg.b, 0.02)))
+	var gx := clampf(tone_lin.r / maxf(avg_lin.r, 0.005), 0.55, 1.85)
+	var gy := clampf(tone_lin.g / maxf(avg_lin.g, 0.005), 0.55, 1.85)
+	var gz := clampf(tone_lin.b / maxf(avg_lin.b, 0.005), 0.55, 1.85)
+	m.set_shader_parameter("face_gain", Vector3(gx, gy, gz))
 	m.set_shader_parameter("use_face", 1.0)
 
 
@@ -473,8 +506,14 @@ static func table_material() -> StandardMaterial3D:
 	return m
 
 
-# Fabric shader for one fabric id: weave normals, sheen, backlight, and the cloth's vertex colour as albedo.
-# Vertex colour alpha carries the per-vertex occlusion (cloth_shade.gd). Double-sided.
+# Display thickness (m) for solidified cloth shell & beveled border rims.
+static func fabric_thickness(fabric_id: String) -> float:
+	var f: Dictionary = FABRIC_LOOK.get(fabric_id, FABRIC_LOOK["cotton_poplin"])
+	return float(f.get("thick", 0.0012))
+
+
+# Fabric shader for one fabric id: multi-scale weave/grain normals, anisotropic yarn specular, Charlie sheen,
+# backlit translucency, and tailored seam/hem stitch detail. Vertex colour alpha carries occlusion (cloth_shade.gd).
 static func cloth_material(fabric_id: String) -> ShaderMaterial:
 	var f: Dictionary = FABRIC_LOOK.get(fabric_id, FABRIC_LOOK["cotton_poplin"])
 	var m := ShaderMaterial.new()
@@ -484,8 +523,18 @@ static func cloth_material(fabric_id: String) -> ShaderMaterial:
 	m.set_shader_parameter("amp", float(f["amp"]))
 	m.set_shader_parameter("rough", float(f["rough"]))
 	m.set_shader_parameter("spec", float(f["spec"]))
+	m.set_shader_parameter("aniso", float(f.get("aniso", 0.0)))
 	m.set_shader_parameter("sheen", float(f["sheen"]))
+	m.set_shader_parameter("sheen_rough", float(f.get("sheen_rough", 0.55)))
+	m.set_shader_parameter("sheen_tint", float(f.get("sheen_tint", 0.70)))
 	m.set_shader_parameter("back", float(f["back"]))
+	m.set_shader_parameter("macro_str", float(f.get("macro", 0.45)))
+	m.set_shader_parameter("stitch_vis", float(f.get("stitch", 0.25)))
+	if f.has("stitch_col"):
+		var sc: Color = (f["stitch_col"] as Color).srgb_to_linear()
+		m.set_shader_parameter("stitch_col", Vector3(sc.r, sc.g, sc.b))
+	else:
+		m.set_shader_parameter("stitch_col", Vector3(-1.0, -1.0, -1.0))
 	return m
 
 

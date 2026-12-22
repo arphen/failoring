@@ -65,6 +65,9 @@ float fbm(vec2 p) {
 	float norm = 0.0;
 	for (int i = 0; i < 6; i++) {
 		float vis = 1.0 - smoothstep(0.12, 0.55, f * pw);
+		if (vis <= 0.0) {
+			break;   // every later octave is finer still: nothing more to add
+		}
 		s += a * vis * vnoise(p * f + float(i) * 17.3);
 		norm += a * vis;
 		f *= 2.03;

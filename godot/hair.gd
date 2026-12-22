@@ -1,23 +1,23 @@
-# Long hair for the mannequin (a face likeness: Look > Hair > "Long (mine)"): built from the body itself, so it fits any
-# preset, measurements and face. Look only: the cloth does not collide with it.
+# Long feminine wavy/curled hair for the mannequin (Look > Hair > "Long (mine)"): built from the body itself, so it
+# fits any preset, measurements and face. Look only: the cloth does not collide with it.
 #
-#   cap    the scalp (the skin shader's hairline, ported below) lifted off the head by 6 mm, 10 mm at the crown; its alpha
-#          follows the hairline mask, so the hairline is soft
-#   top    locks combed back from the front hairline over the scalp, on the scalp's own vertices (over the cap alone the
-#          top read as a smooth helmet); their roots fade in at the hairline
-#   locks  narrow ribbons in three layers round the head: from just below the crown, on the cap, they follow the outline of the head
-#          outwards (never in under the jaw or round the neck: below the head's widest point a lock only falls or moves
-#          out, at most 3.5 mm per cm at the sides and 8 behind), past the shoulders' top to a little below them; each
-#          waves gently, more towards the end. Beside the neck they part at the shoulder (front or behind), and every lock
-#          keeps clear of the body (leaning out over the shoulder ahead of time)
-# Built once from the standing body in the body node's space, in the frame of the head (the eyes' lid rings, skin.gd
-# head_frame), and placed on the posed head every frame by follow(), as the eyes are. The idle layer's head motion
-# comes in through idle(), as for the eyes.
+#   cap      the scalp (matching skin.gdshader hair_mask) lifted gently off the head with a natural off-center part
+#   parted   curved arched ribbons originating along the top part line, sweeping smoothly outward over the crown and
+#            temples (covering the temples seamlessly without bald gaps or a top shelf)
+#   framing  soft S-waved face-framing locks sweeping gracefully past the temples/cheeks (including a subtle curtain
+#            wave on the wearer's left cheek)
+#   locks    three continuous 360-degree layers of curved 3-vertex-wide arched ribbons falling from the crown and sides
+#            to just past the shoulders with soft loose curls/waves at the ends, resting cleanly over/behind the
+#            shoulders (no tangled clump on the center of the chest, no side gaps)
+#
+# Built once from the standing body in the body node's space, in the frame of the head (skin.gd head_frame), and placed
+# on the posed head every frame by follow(), as the eyes are.
 extends Node3D
 
 const SkinMap = preload("res://skin.gd")
 const SHADER := preload("res://shaders/hair.gdshader")
 const SCALP_C := Vector3(0.0, 0.672, 0.030)   # skin.gd / skin.gdshader scalp_c (base mesh rest space)
+const PART_X := 0.011                         # slight natural off-center part (+x = wearer's left / viewer's right)
 
 var anchors := {}
 var _mi: MeshInstance3D
@@ -29,7 +29,7 @@ var _built := false
 var _base := PackedFloat32Array()
 var _tris := PackedInt32Array()
 var _nb := 0
-var length_scale := 1.0     # 1: to a little below the shoulders
+var length_scale := 1.0     # 1: medium-long, falling just past the shoulders with loose wavy ends
 
 
 func _init() -> void:
@@ -42,7 +42,6 @@ func _init() -> void:
 	_mi.material_override = _mat
 
 
-# eye_anchors: skin.gd eye_anchors (the frame); base, tris, nb: the body (body_data.json base, triangles, body vertices).
 func setup(eye_anchors: Dictionary, base: PackedFloat32Array, tris: PackedInt32Array, nb: int) -> void:
 	anchors = eye_anchors
 	_base = base
@@ -59,7 +58,6 @@ func idle(head: Transform3D) -> void:
 	transform = head
 
 
-# Places the hair on the posed body; the first call builds it (from the standing body: call it with that first).
 func follow(verts: PackedVector3Array) -> void:
 	if anchors.is_empty() or verts.size() < _nb or _nb == 0:
 		visible = false
@@ -97,9 +95,70 @@ static func hair_mask(p: Vector3) -> float:
 	return m
 
 
+# Emits a 3-vertex-wide curved (arched) ribbon along `pts` with smooth fanned normals and root->tip tangents.
+# arch_h: how much the center spine puffs outward relative to the edges (gives 3D cylindrical volume).
+static func _emit_curved_ribbon(st: SurfaceTool, pts: Array, axis: Vector3, half_w0: float, half_w1: float,
+		shade: float, layer_val: float, arch_k: float = 0.26, radial_center_y: float = -1e9) -> void:
+	var n := pts.size()
+	if n < 3:
+		return
+	var rows := []
+	for s in n:
+		var pa: Vector3 = pts[maxi(s - 1, 0)]
+		var pb: Vector3 = pts[mini(s + 1, n - 1)]
+		var t := (pb - pa).normalized()
+		var p: Vector3 = pts[s]
+		var out: Vector3
+		if radial_center_y > -1e8:
+			out = (p - Vector3(axis.x, radial_center_y, axis.z)).normalized()
+		else:
+			out = Vector3(p.x - axis.x, 0.0, p.z - axis.z).normalized()
+		out = (out - t * out.dot(t))
+		if out.length() < 1e-5:
+			out = Vector3(0.0, 0.0, 1.0)
+		else:
+			out = out.normalized()
+		var side := t.cross(out).normalized()
+		var f := float(s) / float(n - 1)
+		# Gently taper width at both root (first 12%) and tip so no blunt ribbon edge ever shows
+		var root_taper := lerpf(0.62, 1.0, smoothstep(0.0, 0.12, f))
+		var hw := lerpf(half_w0 * root_taper, half_w1, f * f)
+		var arch := hw * arch_k
+		var p_l := p - side * hw
+		var p_c := p + out * arch
+		var p_r := p + side * hw
+		var n_l := (out - side * 0.42).normalized()
+		var n_c := out
+		var n_r := (out + side * 0.42).normalized()
+		rows.append([p_l, p_c, p_r, n_l, n_c, n_r, t, f])
+
+	var col := Color(shade, 1.0, layer_val, 1.0)
+	for s in n - 1:
+		var ra: Array = rows[s]
+		var rb: Array = rows[s + 1]
+		# Left half quad: [L_a, C_a, C_b, L_b], Right half quad: [C_a, R_a, R_b, C_b]
+		var pairs := [[0, 1, 0.0, 0.5], [1, 2, 0.5, 1.0]]
+		for pr in pairs:
+			var ia: int = pr[0]
+			var ib: int = pr[1]
+			var ua: float = pr[2]
+			var ub: float = pr[3]
+			var qv := [
+				[ra[ia], ra[ia + 3], ra[6], Vector2(ua, ra[7])],
+				[ra[ib], ra[ib + 3], ra[6], Vector2(ub, ra[7])],
+				[rb[ib], rb[ib + 3], rb[6], Vector2(ub, rb[7])],
+				[rb[ia], rb[ia + 3], rb[6], Vector2(ua, rb[7])],
+			]
+			for q in [0, 1, 2, 0, 2, 3]:
+				st.set_color(col)
+				st.set_normal(qv[q][1])
+				st.set_uv(qv[q][3])
+				st.set_tangent(Plane(qv[q][2], 1.0))
+				st.add_vertex(qv[q][0])
+
+
 func _build(v: PackedVector3Array) -> void:
 	var nb := _nb
-	# vertex normals of the posed body
 	var nrm := PackedVector3Array()
 	nrm.resize(nb)
 	for t in _tris.size() / 3:
@@ -112,6 +171,7 @@ func _build(v: PackedVector3Array) -> void:
 		nrm[a] += n
 		nrm[b] += n
 		nrm[c] += n
+
 	var mask := PackedFloat32Array()
 	mask.resize(nb)
 	var top := -1e9
@@ -126,13 +186,14 @@ func _build(v: PackedVector3Array) -> void:
 			top = maxf(top, v[i].y)
 	if scalp_n == 0:
 		return
-	var axis := scalp_sum / float(scalp_n)   # x, z: the head's vertical axis
+	var axis := scalp_sum / float(scalp_n)
+	var crown := top
+	var head_cy := crown - 0.105
+
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# cap
-	var cap_idx := {}
-	var crown := top
+	# 1. Sculpted scalp cap (sits snugly 3.5..9 mm above skull with a soft natural part dip along PART_X)
 	for t in _tris.size() / 3:
 		var ids := [_tris[3 * t], _tris[3 * t + 1], _tris[3 * t + 2]]
 		if ids[0] >= nb or ids[1] >= nb or ids[2] >= nb:
@@ -141,39 +202,45 @@ func _build(v: PackedVector3Array) -> void:
 			continue
 		for i in ids:
 			var n := nrm[i].normalized()
-			var lift := 0.006 + 0.004 * clampf((v[i].y - (crown - 0.12)) / 0.12, 0.0, 1.0)
+			var crown_t := clampf((v[i].y - (crown - 0.13)) / 0.13, 0.0, 1.0)
+			# Natural soft volume either side of the part line, subtly tucked at the part itself
+			var dx_part := absf((v[i].x - axis.x) - PART_X)
+			var part_dip := 1.0 - 0.55 * exp(-pow(dx_part / 0.009, 2.0)) * smoothstep(crown - 0.08, crown - 0.01, v[i].y)
+			var lift := (0.0035 + 0.0065 * crown_t) * part_dip
 			var p := v[i] + n * lift
-			# strands of the cap run from the crown down and back: their direction is the gradient down the head
-			var down := (Vector3(0, -1, 0) - n * n.dot(Vector3(0, -1, 0))).normalized()
-			st.set_color(Color(0.5, 0.0, 0.0, mask[i]))
+			# Strands on the cap flow outward from the part line and down
+			var side_sign := 1.0 if (v[i].x - axis.x) >= PART_X else -1.0
+			var flow := Vector3(side_sign * 0.55 * crown_t, -0.85, -0.35 * (1.0 - crown_t)).normalized()
+			var tang := (flow - n * n.dot(flow))
+			tang = tang.normalized() if tang.length() > 1e-4 else Vector3(0.0, -1.0, 0.0)
+			st.set_color(Color(0.45, 0.0, 0.0, mask[i]))
 			st.set_normal(n)
-			st.set_uv(Vector2(fposmod(atan2(p.x - axis.x, p.z - axis.z) * 6.0, 1.0), (crown - p.y) * 4.0))
-			st.set_tangent(Plane(down, 1.0))
+			st.set_uv(Vector2(fposmod(atan2(p.x - axis.x, p.z - axis.z) * 5.0, 1.0), (crown - p.y) * 4.5))
+			st.set_tangent(Plane(tang, 1.0))
 			st.add_vertex(p)
 
-	# outline of the body round the head's axis: radius per azimuth bin and 1 cm height slab
-	var bins := 72
-	var y_lo := crown - 0.52
+	# Body radial outline table (azimuth x 1 cm height slabs) for smooth shoulder/neck clearance
+	var bins := 96
+	var y_lo := crown - 0.54
 	var slabs := int(ceil((crown - y_lo) / 0.01)) + 1
 	var rad := PackedFloat32Array()
 	rad.resize(bins * slabs)
 	for i in nb:
 		var p := v[i]
-		if p.y < y_lo or p.y > crown:
+		if p.y < y_lo or p.y > crown + 0.02:
 			continue
 		var dx := p.x - axis.x
 		var dz := p.z - axis.z
 		var az := atan2(dx, dz)
-		var bi := int(floor((az + PI) / TAU * float(bins))) % bins
-		var si := int((crown - p.y) / 0.01)
+		var bi := posmod(int(floor((az + PI) / TAU * float(bins))), bins)
+		var si := clampi(int((crown - p.y) / 0.01), 0, slabs - 1)
 		var r := sqrt(dx * dx + dz * dz)
 		if r > rad[si * bins + bi]:
 			rad[si * bins + bi] = r
+
 	var radius_at := func(az: float, y: float) -> float:
-		var bi := int(floor((az + PI) / TAU * float(bins))) % bins
+		var bi := posmod(int(floor((az + PI) / TAU * float(bins))), bins)
 		var si := clampi(int((crown - y) / 0.01), 0, slabs - 1)
-		# a little wider than the bin (no gaps between bins), and averaged over two slabs up and down: slab by slab the
-		# outline near the crown changes fast, and the locks stepped like stairs
 		var acc := 0.0
 		var cnt := 0
 		for ds in range(-2, 3):
@@ -186,151 +253,204 @@ func _build(v: PackedVector3Array) -> void:
 				cnt += 1
 		return acc / float(maxi(cnt, 1))
 
-	# locks: three layers of narrow ribbons. Normals and strand directions are per row and smooth along a lock (flat per
-	# segment, each 1 cm segment lit differently: a checkerboard); the width tapers to the tip.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2894
-	var n_az := 120
-	for layer in 3:
-		var off := 0.010 + 0.008 * float(layer)
-		for k in n_az:
-			var az := -PI + (float(k) + 0.5 + 0.33 * float(layer) + rng.randf_range(-0.3, 0.3)) / float(n_az) * TAU
-			var front := cos(az)          # 1 at the face, -1 at the back
-			if front > 0.55:              # the face stays clear
+	# Spherical radius of the skull around (axis.x, head_cy, axis.z) for smooth parted top locks
+	var scalp_pts: Array[Vector3] = []
+	for i in nb:
+		if mask[i] > 0.25:
+			scalp_pts.append(v[i])
+
+	var skull_surface := func(dir: Vector3) -> Vector3:
+		var d := dir.normalized()
+		var c := Vector3(axis.x, head_cy, axis.z)
+		var r_acc := 0.0
+		var w_acc := 0.0
+		for sp in scalp_pts:
+			var rel := sp - c
+			var rl := rel.length()
+			if rl < 0.02:
 				continue
-			# the root: on the crown at the back, at the temples at the sides; the end: below the shoulders behind, at the
-			# collarbones beside the face; the outer layers a little shorter, every lock a little different
-			var y0 := crown - 0.03 - rng.randf_range(0.0, 0.015)
-			var y1 := crown - (0.46 + 0.04 * clampf(-front, 0.0, 1.0) - 0.025 * float(layer) + rng.randf_range(-0.03, 0.02)) * length_scale
-			var phase := rng.randf() * TAU
-			var wl := rng.randf_range(0.07, 0.11)
-			var amp := rng.randf_range(0.010, 0.019)
-			# each lock drifts a little round the head as it falls (the frontmost all hung at one angle: a flat wall)
-			var drift := rng.randf_range(-0.22, 0.22)
-			var shade := rng.randf_range(0.0, 1.0)
-			var half_w := 0.009 + 0.004 * rng.randf()
-			var slope := lerpf(0.0035, 0.008, smoothstep(deg_to_rad(110.0), deg_to_rad(150.0), absf(az)))
-			# beside the neck the hair parts at the shoulder, some to the front, most behind (falling straight, the locks
-			# went through the shoulder)
-			var split := 0.0
+			var dp := (rel / rl).dot(d)
+			if dp > 0.90:
+				var w := pow((dp - 0.90) / 0.10, 2.0)
+				r_acc += rl * w
+				w_acc += w
+		var r := (r_acc / w_acc) if w_acc > 1e-4 else 0.105
+		return c + d * r
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4219
+
+	# 2. Parted Crown & Temple Sweep Locks: originate along the part line (PART_X) from front hairline over the
+	#    crown, arching gracefully out to left (+1) and right (-1) and wrapping far enough down the sides/back
+	#    that they blend seamlessly into the hanging locks with zero horizontal seam.
+	for side_i in [-1, 1]:
+		var sgn := float(side_i)
+		var n_part := 34
+		for k in n_part:
+			var t_fb := float(k) / float(n_part - 1)   # 0 front hairline .. 1 back of crown
+			var pitch0 := lerpf(0.75, -1.18, t_fb) + rng.randf_range(-0.025, 0.025)
+			var pts := []
+			var steps := 16
+			var max_roll := lerpf(1.36, 1.52, smoothstep(0.0, 0.45, t_fb))
+			var lift_base := 0.0075 + 0.0040 * rng.randf()
+			for j in steps + 1:
+				var u := float(j) / float(steps)
+				var roll := lerpf(0.032, max_roll, u) * sgn
+				var pitch := pitch0 - u * lerpf(0.26, 0.16, t_fb)
+				var sy := cos(pitch) * cos(roll)
+				var sz := sin(pitch) * cos(roll)
+				var sx := sin(roll)
+				var base_p: Vector3 = skull_surface.call(Vector3(sx, sy, sz))
+				# Gentle natural crown puff away from the part line, tapering flush back into the side locks at u -> 1
+				var puff := lift_base * (0.45 + 0.90 * sin(u * PI * 0.92))
+				var out_d := (base_p - Vector3(axis.x, head_cy, axis.z)).normalized()
+				var p := base_p + out_d * puff
+				p.x += PART_X * (1.0 - smoothstep(0.0, 0.35, u))
+				pts.append(p)
+			var shade := rng.randf_range(0.15, 0.92)
+			var hw := 0.0125 + 0.003 * rng.randf()
+			_emit_curved_ribbon(st, pts, axis, hw, hw * 0.72, shade, 0.82, 0.22, head_cy)
+
+	# 3. Continuous 3-Layer Wavy/Curled Hanging Locks:
+	#    No shoulder wings! Side locks curve smoothly around the neck either:
+	#      - behind the shoulders (|az| -> 136..172 deg, where the upper back is narrow), or
+	#      - forward beside the neck onto the outer collarbones (|az| -> 40..54 deg, soft framing).
+	var layer_cfg := [
+		{"n": 72, "off": 0.006, "hw": 0.0170, "len": 0.395, "amp": 0.006, "curl": 0.0035, "lv": 0.20},
+		{"n": 88, "off": 0.011, "hw": 0.0145, "len": 0.430, "amp": 0.010, "curl": 0.0065, "lv": 0.64},
+		{"n": 64, "off": 0.016, "hw": 0.0125, "len": 0.445, "amp": 0.012, "curl": 0.0085, "lv": 1.00},
+	]
+
+	for li in layer_cfg.size():
+		var cfg: Dictionary = layer_cfg[li]
+		var n_az: int = cfg["n"]
+		var off: float = cfg["off"]
+		var hw_base: float = cfg["hw"]
+		var len_base: float = cfg["len"]
+		var amp_base: float = cfg["amp"]
+		var curl_base: float = cfg["curl"]
+		var lv: float = cfg["lv"]
+
+		for k in n_az:
+			var az := -PI + (float(k) + 0.5 + 0.31 * float(li) + rng.randf_range(-0.20, 0.20)) / float(n_az) * TAU
 			var aa := absf(az)
-			if aa > deg_to_rad(55.0) and aa < deg_to_rad(150.0):
-				# hung over the shoulder's top they stood out like wings: they go round it, to where the body is narrower
-				var to_front := aa < deg_to_rad(85.0) and rng.randf() < 0.5
-				split = signf(az) * (-deg_to_rad(50.0) if to_front else deg_to_rad(65.0)) * (1.0 - smoothstep(deg_to_rad(120.0), deg_to_rad(150.0), aa))
-			var segs := int((y0 - y1) / 0.01)
-			# the lock's angle round the head per row, and the radius it needs there: clear of the body by a few mm (more
-			# for the outer layers), reached ahead of time (up to 1.2 cm out per cm down) so the lock leans out over the
-			# shoulder smoothly instead of standing out level
+			if aa < deg_to_rad(54.0):
+				continue
+
+			# Root starts high and tucked cleanly under the parted crown locks
+			var side_factor := 1.0 - smoothstep(deg_to_rad(55.0), deg_to_rad(135.0), aa)
+			var y0 := crown - lerpf(0.016, 0.036, side_factor) - rng.randf_range(0.0, 0.010)
+			var back_bonus := 0.048 * smoothstep(deg_to_rad(90.0), deg_to_rad(165.0), aa)
+			var layer_var := rng.randf_range(-0.022, 0.020)
+			var y1 := crown - (len_base + back_bonus - 0.055 * side_factor + layer_var) * length_scale
+
+			var phase := rng.randf() * TAU
+			var wl := rng.randf_range(0.095, 0.140)
+			var amp := amp_base * rng.randf_range(0.8, 1.2)
+			var curl_a := curl_base * rng.randf_range(0.75, 1.25)
+			var drift := rng.randf_range(-0.07, 0.07)
+			var shade := rng.randf_range(0.08, 0.96)
+			var hw := hw_base * rng.randf_range(0.88, 1.14)
+
+			# Route every lock cleanly PAST the shoulder crest (never over the wide outer deltoid at 75..128 deg!)
+			var target_shift := 0.0
+			if aa < deg_to_rad(138.0):
+				# Front-side locks (54..76 deg, outer layers): drape softly down the sides of the neck onto the
+				# outer collarbone (|az| ~ 42..56 deg). Everything else glides smoothly behind the shoulder (|az| >= 134 deg).
+				var front_lock := (li >= 1) and (aa < deg_to_rad(74.0)) and (rng.randf() < 0.34)
+				if front_lock:
+					var want_az := signf(az) * lerpf(deg_to_rad(42.0), deg_to_rad(56.0), rng.randf())
+					target_shift = want_az - az
+				else:
+					var t_back := clampf((aa - deg_to_rad(54.0)) / deg_to_rad(84.0), 0.0, 1.0)
+					var want_back := signf(az) * lerpf(deg_to_rad(134.0), deg_to_rad(158.0), t_back)
+					var blend := 1.0 - smoothstep(deg_to_rad(124.0), deg_to_rad(138.0), aa)
+					target_shift = (want_back - az) * blend
+
+			var segs := maxi(16, int((y0 - y1) / 0.011))
 			var ang := PackedFloat32Array()
 			var need := PackedFloat32Array()
 			ang.resize(segs + 1)
 			need.resize(segs + 1)
 			for s in segs + 1:
-				var y := lerpf(y0, y1, float(s) / float(segs))
-				ang[s] = az + drift * smoothstep(0.05, 0.4, y0 - y) + split * smoothstep(0.08, 0.24, y0 - y)
-				need[s] = float(radius_at.call(ang[s], y)) + 0.004 + 0.005 * float(layer)
+				var f := float(s) / float(segs)
+				var y := lerpf(y0, y1, f)
+				var drop := y0 - y
+				# Shift smoothly below ear height (drop 0.10..0.24 m) so locks pass behind/beside the neck cleanly
+				ang[s] = az + drift * smoothstep(0.08, 0.36, drop) + target_shift * smoothstep(0.08, 0.23, drop)
+				need[s] = float(radius_at.call(ang[s], y)) + 0.005 + 0.004 * float(li)
 			for s in range(segs - 1, -1, -1):
-				need[s] = maxf(need[s], need[s + 1] - 0.012)
+				need[s] = maxf(need[s], need[s + 1] - 0.009)
+
 			var r_prev := 0.0
 			var widest := false
+			var slope := lerpf(0.0035, 0.0065, smoothstep(deg_to_rad(110.0), deg_to_rad(155.0), aa))
 			var pts := []
 			for s in segs + 1:
 				var f := float(s) / float(segs)
 				var y := lerpf(y0, y1, f)
-				# from the cap's surface out to the lock's layer over the first 6 cm (starting off the head, the locks' tops
-				# stood out from the cap as a shelf)
-				var r: float = float(radius_at.call(az, y)) + lerpf(0.007, off, smoothstep(0.0, 0.06, y0 - y))
-				# below the head's widest point a lock only falls or moves out
+				var drop := y0 - y
+				var r: float = float(radius_at.call(ang[s], y)) + lerpf(0.001, off, smoothstep(0.0, 0.09, drop))
 				if s > 0 and r < r_prev:
 					widest = true
 				if widest:
-					# and only out at a slope a falling lock can take: following the outline up the shoulders flung the locks
-					# out level and splintered them (so 3.5 mm per cm at the sides: they pass behind the shoulder's top); the
-					# upper back rises gently and needs more (8 mm per cm behind, or the locks sink into it)
-					r = clampf(r, r_prev, r_prev + slope)
+					r = clampf(r, r_prev - 0.0035, r_prev + slope)
 				r = maxf(r, need[s])
 				r_prev = r
-				var wave := amp * sin(TAU * (y0 - y) / wl + phase) * smoothstep(0.08, 0.3, y0 - y)
-				var a2 := ang[s] + wave * 0.6 / maxf(r, 0.05)
-				# the wave mostly sideways (a2): in and out, it tilted the ribbons into the light like curling paper
-				pts.append(Vector3(axis.x + sin(a2) * (r + 0.3 * wave), y, axis.z + cos(a2) * (r + 0.3 * wave)))
-			# per row: direction, outward normal, across, half width (tapering to a third at the tip)
-			var rows := []
-			for s in segs + 1:
-				var pa: Vector3 = pts[maxi(s - 1, 0)]
-				var pb: Vector3 = pts[mini(s + 1, segs)]
-				var t := (pb - pa).normalized()
-				var p: Vector3 = pts[s]
-				var out := Vector3(p.x - axis.x, 0.0, p.z - axis.z).normalized()
-				out = (out - t * out.dot(t)).normalized()
-				var side := t.cross(out).normalized()
-				var f := float(s) / float(segs)
-				rows.append([p, t, out, side, half_w * lerpf(1.0, 0.35, f * f), f])
-			for s in segs:
-				var ra: Array = rows[s]
-				var rb: Array = rows[s + 1]
-				var verts := [[ra, -1.0, 0.0], [ra, 1.0, 1.0], [rb, 1.0, 1.0], [rb, -1.0, 0.0]]
-				for q in [0, 1, 2, 0, 2, 3]:
-					var row: Array = verts[q][0]
-					st.set_color(Color(shade, 1.0, float(layer) / 2.0, 1.0))
-					st.set_normal(row[2])
-					st.set_uv(Vector2(verts[q][2], row[5]))
-					st.set_tangent(Plane(row[1], 1.0))
-					st.add_vertex((row[0] as Vector3) + (row[3] as Vector3) * (float(row[4]) * float(verts[q][1])))
-	# top locks: combed back from the front hairline over the scalp (the cap alone read as a smooth helmet). Each follows
-	# the scalp's own vertices in a slice x = x0 (they lie on the head's surface, whatever its shape), lifted 5 to 9 mm,
-	# from the hairline over the crown to well behind it, where the falling locks take over
-	var cy := crown - 0.10
-	for layer in 2:
-		var lift := 0.005 + 0.004 * float(layer)
-		var n_x := 22
-		for k in n_x:
-			var x0 := axis.x + lerpf(-0.07, 0.07, (float(k) + 0.5 * float(layer) + rng.randf_range(-0.25, 0.25)) / float(n_x - 1))
-			# the slice's scalp vertices, binned by their angle round the head's centre (0 on top, + to the front)
-			var bins_t := {}
-			for i in nb:
-				if mask[i] < 0.3 or absf(v[i].x - x0) > 0.006:
-					continue
-				var th := atan2(v[i].z - axis.z, v[i].y - cy)
-				var b := int(floor(th / 0.07))
-				if not bins_t.has(b):
-					bins_t[b] = [Vector3.ZERO, Vector3.ZERO, 0]
-				bins_t[b][0] += v[i]
-				bins_t[b][1] += nrm[i]
-				bins_t[b][2] += 1
-			var keys: Array = bins_t.keys()
-			keys.sort()
-			keys.reverse()   # front (the hairline) first
-			var path := []
-			for b in keys:
-				if float(b) * 0.07 < -1.25:   # well behind the crown: the falling locks cover the rest
-					break
-				var e: Array = bins_t[b]
-				var p: Vector3 = e[0] / float(e[2])
-				path.append(p + (e[1] as Vector3).normalized() * lift)
-			if path.size() < 4:
-				continue
-			var shade := rng.randf_range(0.0, 1.0)
-			var half_w := 0.010 + 0.003 * rng.randf()
-			var n := path.size()
-			var rows := []
-			for s2 in n:
-				var pa: Vector3 = path[maxi(s2 - 1, 0)]
-				var pb: Vector3 = path[mini(s2 + 1, n - 1)]
-				var t := (pb - pa).normalized()
-				var out: Vector3 = ((path[s2] as Vector3) - Vector3(axis.x, cy, axis.z)).normalized()
-				out = (out - t * out.dot(t)).normalized()
-				rows.append([path[s2], t, out, t.cross(out).normalized(), half_w, float(s2) / float(n - 1)])
-			for s2 in n - 1:
-				var ra: Array = rows[s2]
-				var rb: Array = rows[s2 + 1]
-				var verts := [[ra, -1.0, 0.0], [ra, 1.0, 1.0], [rb, 1.0, 1.0], [rb, -1.0, 0.0]]
-				for q in [0, 1, 2, 0, 2, 3]:
-					var row: Array = verts[q][0]
-					st.set_color(Color(shade, 1.0, 0.5 + 0.5 * float(layer), 1.0))
-					st.set_normal(row[2])
-					st.set_uv(Vector2(verts[q][2], row[5]))
-					st.set_tangent(Plane(row[1], 1.0))
-					st.add_vertex((row[0] as Vector3) + (row[3] as Vector3) * (float(row[4]) * float(verts[q][1])))
+
+				var wave_env := smoothstep(0.12, 0.34, drop)
+				var curl_env := smoothstep(0.55, 0.98, f)
+				var w_lat := amp * sin(TAU * drop / wl + phase) * wave_env
+				var curl_th := TAU * drop / (wl * 0.78) + phase * 1.3
+				var c_lat := curl_a * sin(curl_th) * curl_env
+				var c_rad := curl_a * 0.40 * cos(curl_th) * curl_env
+				var a2 := ang[s] + (w_lat + c_lat) / maxf(r, 0.06)
+				var r2 := maxf(r + 0.18 * w_lat + c_rad, need[s])
+				pts.append(Vector3(axis.x + sin(a2) * r2, y, axis.z + cos(a2) * r2))
+
+			_emit_curved_ribbon(st, pts, axis, hw, hw * 0.62, shade, lv, 0.28)
+
+	# 4. Soft Cohesive Face-Framing Curtain/Side Waves:
+	#    Start smoothly along the upper forehead corners/temples, curving gently beside the cheeks and resting softly
+	#    around the outer collarbones (including the soft side-swept wave on the wearer's left / viewer's right).
+	var framing_specs := [
+		# [side (+1 left / -1 right), az_start_deg, az_mid_deg, az_end_deg, len_m, half_w, wave_amp, lift_extra, phase]
+		[1.0,  28.0, 42.0, 48.0, 0.35, 0.0130, 0.0070, 0.009, 0.2],
+		[1.0,  38.0, 48.0, 53.0, 0.37, 0.0150, 0.0080, 0.011, 1.0],
+		[1.0,  47.0, 54.0, 57.0, 0.38, 0.0160, 0.0085, 0.012, 1.9],
+		[1.0,  55.0, 60.0, 62.0, 0.39, 0.0160, 0.0085, 0.013, 2.7],
+		[-1.0, 34.0, 48.0, 54.0, 0.35, 0.0140, 0.0070, 0.009, 0.6],
+		[-1.0, 45.0, 55.0, 60.0, 0.37, 0.0155, 0.0080, 0.011, 1.5],
+		[-1.0, 54.0, 62.0, 65.0, 0.38, 0.0160, 0.0085, 0.012, 2.4],
+	]
+	for sp in framing_specs:
+		var sgn: float = sp[0]
+		var az0 := deg_to_rad(float(sp[1])) * sgn
+		var az_mid := deg_to_rad(float(sp[2])) * sgn
+		var az1 := deg_to_rad(float(sp[3])) * sgn
+		var flen := float(sp[4]) * length_scale
+		var hw: float = sp[5]
+		var wamp: float = sp[6]
+		var extra: float = sp[7]
+		var ph: float = sp[8]
+		var y0 := crown - 0.018
+		var y1 := y0 - flen
+		var segs := 24
+		var pts := []
+		var r_prev := 0.0
+		for s in segs + 1:
+			var f := float(s) / float(segs)
+			var y := lerpf(y0, y1, f)
+			var a_base := lerpf(lerpf(az0, az_mid, f), lerpf(az_mid, az1, f), f)
+			var body_r := float(radius_at.call(a_base, y))
+			var r := body_r + lerpf(0.001, extra, smoothstep(0.0, 0.30, f))
+			if s > 6:
+				r = clampf(r, r_prev - 0.0035, r_prev + 0.005)
+			r = maxf(r, body_r + 0.005)
+			r_prev = r
+			var wave := wamp * sin(f * TAU * 1.35 + ph) * smoothstep(0.22, 0.88, f)
+			var a2 := a_base + wave / maxf(r, 0.06)
+			pts.append(Vector3(axis.x + sin(a2) * (r + 0.20 * wave), y, axis.z + cos(a2) * (r + 0.20 * wave)))
+		_emit_curved_ribbon(st, pts, axis, hw, hw * 0.65, rng.randf_range(0.42, 0.90), 0.94, 0.26)
+
 	_mi.mesh = st.commit()

@@ -10,6 +10,7 @@ const IRIS := {
 	"hazel": [Color("#4a3a1c"), Color("#8f7a3a")],
 	"green": [Color("#3c5a3a"), Color("#8a8a4a")],
 	"blue": [Color("#3e5f80"), Color("#9ab7cf")],
+	"blue_grey": [Color("#3d5466"), Color("#9fb7c6")],
 	"grey": [Color("#55606a"), Color("#a6aeb3")],
 }
 const CONVERGE := 0.035          # rad: each eye turns this much inwards (a gaze at about 1 m)
@@ -52,11 +53,17 @@ func set_iris(key: String) -> void:
 func set_iris_rgb(c: Color) -> void:
 	if _mat == null:
 		return
-	# photographed irises read dark (shaded by the lids, a dim room): lift to a believable lightness, keep the hue
+	# photographed irises read dark (shaded by the lids, a dim room): lift to a believable lightness and gently preserve hue
 	var l := maxf(c.get_luminance(), 0.01)
-	var lit := Color(c.r, c.g, c.b) * clampf(0.36 / l, 1.0, 3.0)
-	_mat.set_shader_parameter("iris_out", lit * 0.55)
-	_mat.set_shader_parameter("iris_in", lit * 1.1)
+	var lit := Color(c.r, c.g, c.b) * clampf(0.42 / l, 1.0, 3.0)
+	var lm := lit.get_luminance()
+	lit = Color(
+		clampf(lm + (lit.r - lm) * 1.18, 0.0, 1.0),
+		clampf(lm + (lit.g - lm) * 1.18, 0.0, 1.0),
+		clampf(lm + (lit.b - lm) * 1.18, 0.0, 1.0)
+	)
+	_mat.set_shader_parameter("iris_out", lit * 0.56)
+	_mat.set_shader_parameter("iris_in", lit * 1.12)
 
 
 # Places both eyes on a posed body (vertex positions in the body node's space).

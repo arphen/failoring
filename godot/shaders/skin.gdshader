@@ -25,7 +25,8 @@ uniform float brows = 1.0;
 uniform float moles = 1.0;         // 0 none
 uniform float melanin = 0.5;       // 0 very light .. 1 very dark: how much the redness shows
 uniform float wrap = 0.0;          // soft terminator (0: the shadow map decides where the light ends)
-uniform vec3 glow_col = vec3(0.06, 0.014, 0.006); // reddening on the lit side of the terminator, where light enters at a
+uniform float sss_wrap = 0.28;     // analytical skin subsurface scattering wrap (softens facial and limb shadows cleanly)
+uniform vec3 glow_col = vec3(0.085, 0.022, 0.010); // reddening on the lit side of the terminator, where light enters at a
                                                  // grazing angle and leaves after a longer path
 uniform float detail = 1.0;        // pores and bumps (0 smooth)
 uniform float sss = 0.0;           // Forward+ screen-space scattering (look.gd sets it on high)
@@ -43,6 +44,7 @@ uniform mat3 lid_basis = mat3(1.0);   // rest axes -> drawn axes (head rotation 
 // the same swing; a blink closes from there
 uniform vec2 lid_rest = vec2(0.0);
 
+uniform float bodysuit = 0.0;      // 1: a plain dressing-room bodysuit painted on the body (pictures to show around)
 uniform int debug_view = 0;        // 1 cavity, 2 redness, 3 thin, 4 areola and nails, 5 face masks, 6 region texture
 
 // MakeHuman UV space: MPFB2's region masks (R lips, G nails, B eyelids, A inside of the mouth; assets/skin/regions.png)
@@ -69,6 +71,7 @@ varying float v_cav;
 varying vec4 v_mask;
 varying float v_thin;
 varying float v_oil;
+varying float v_face;
 
 const float PI_ = 3.14159265;
 
@@ -165,7 +168,10 @@ void vertex() {
 	}
 	VERTEX = p;
 	NORMAL = n;
-	VERTEX -= NORMAL * shrink;
+	// Only shrink the body below the neck (cloth collision margin): shrinking the head pushes thin inner eyelids,
+	// nostril walls and the mouth cavity inside-out through the front of the face.
+	float body_shrink = shrink * (1.0 - smoothstep(0.50, 0.56, CUSTOM0.y));
+	VERTEX -= NORMAL * body_shrink;
 	v_rest = CUSTOM0.xyz;
 	v_cav = CUSTOM0.w;
 	v_mask = COLOR;
@@ -242,6 +248,7 @@ void fragment() {
 	float cav = v_cav;
 	float crease = smoothstep(0.12, 0.6, cav);   // only real creases (ear folds, eyelids, nostrils, between fingers)
 	float face = step(0.53, rp.y) * (1.0 - step(0.115, abs(rp.x)));
+	v_face = face;
 
 	// ---------------- height field (metres) and its rest-space gradient
 	vec4 n_pore = vnoise(rp * 1450.0);
@@ -257,24 +264,26 @@ void fragment() {
 	float t = 0.35;
 	float pv = max(n_pore.x - t, 0.0);
 	float pv2 = max(n_pore2.x - t, 0.0);
-	float face_pores = 1.0 + 0.4 * face;   // deeper pores on the face
+	// smooth, refined skin on the face (subtle pores, minimal lumpiness); natural texture on the body
+	float face_pores = mix(1.0, 0.35, face);
+	float face_bump = mix(1.0, 0.20, face);
 	vec3 grad = vec3(0.0);
-	float a_pore = 3.6e-5 * face_pores * f_pore;
+	float a_pore = 3.0e-5 * face_pores * f_pore;
 	grad += -a_pore * 2.0 * pv / 0.42 * n_pore.yzw * 1450.0;
-	float a_pore2 = 1.6e-5 * f_pore2;
+	float a_pore2 = 1.4e-5 * face_pores * f_pore2;
 	grad += -a_pore2 * 2.0 * pv2 / 0.42 * n_pore2.yzw * 2300.0;
-	grad += 1.2e-5 * f_fine * n_fine.yzw * 520.0;
+	grad += 1.0e-5 * mix(1.0, 0.45, face) * f_fine * n_fine.yzw * 520.0;
 	// soft unevenness of the flesh, strongest on the thighs, seat and hips (rest y from the knee to the waist)
-	float fleshy = 1.0 + 0.6 * smoothstep(-0.42, -0.25, rp.y) * (1.0 - smoothstep(0.0, 0.1, rp.y));
-	grad += 2.0e-4 * fleshy * f_mid * n_mid.yzw * 75.0;
-	grad += 6.0e-4 * detail * n_low.yzw * 16.0;
-	// lips: fine vertical lines
+	float fleshy = 1.0 + 0.55 * smoothstep(-0.42, -0.25, rp.y) * (1.0 - smoothstep(0.0, 0.1, rp.y));
+	grad += 1.8e-4 * fleshy * face_bump * f_mid * n_mid.yzw * 75.0;
+	grad += 5.0e-4 * face_bump * detail * n_low.yzw * 16.0;
+	// lips: fine vertical lines (gentle, so they do not catch harsh ridge specular)
 	vec4 reg = texture(regions, UV) * use_regions;
 	// the painted lip mask follows the real lip outline; the drawn one is the fallback without the texture
 	float lip = use_regions > 0.5 ? smoothstep(0.15, 0.6, reg.r) : lips_mask(rp);
 	if (lip > 0.0) {
 		vec4 n_lip = vnoise(vec3(rp.x * 1800.0, rp.y * 180.0, rp.z * 400.0));
-		grad += lip * 4.5e-5 * fade_for(px, 1800.0) * vec3(n_lip.y * 1800.0, n_lip.z * 180.0, n_lip.w * 400.0);
+		grad += lip * 2.2e-5 * fade_for(px, 1800.0) * vec3(n_lip.y * 1800.0, n_lip.z * 180.0, n_lip.w * 400.0);
 	}
 
 	// surface-gradient bump: the rest-space gradient is carried to the screen by the derivatives of the rest position
@@ -295,33 +304,36 @@ void fragment() {
 	vec3 photo_c = texture(photo, UV).rgb * photo_tint;
 	vec4 face_c = texture(face_tex, UV);
 	float face_a = face_c.a * use_face;
-	// mottling: large soft patches that lean yellow or red, and a finer unevenness
+	// mottling: large soft patches that lean yellow or red, and a finer unevenness (gentler on the face)
 	float mot = n_low.x * 0.6 + vnoise(rp * 41.0 + 3.3).x * 0.4;
-	alb *= 1.0 + 0.045 * mot * vec3(1.0, 0.75, 0.6);
-	alb = mix(alb, alb * vec3(1.03, 0.97, 0.88), 0.35 * clamp(vnoise(rp * 6.0 + 1.7).x, 0.0, 1.0));
-	// redness: mask from the vertices (knees, elbows, hands, feet, ears) plus the face (cheeks, nose, lids)
+	alb *= 1.0 + mix(0.04, 0.018, face) * mot * vec3(1.0, 0.78, 0.66);
+	alb = mix(alb, alb * vec3(1.02, 0.98, 0.91), mix(0.32, 0.14, face) * clamp(vnoise(rp * 6.0 + 1.7).x, 0.0, 1.0));
+	// redness: mask from the vertices (knees, elbows, hands, feet, ears) plus soft facial flush (cheeks, nose, lids)
+	float c_eff = mix(crease, crease * 0.30, face);
 	float red = v_mask.r;
 	if (face > 0.5) {
 		vec3 q = rp;
-		vec3 cheek = vec3(sign(q.x) * 0.040, 0.627, 0.118);
-		red = max(red, 0.42 * exp(-dot((q - cheek) / vec3(0.018, 0.014, 0.03), (q - cheek) / vec3(0.018, 0.014, 0.03))));
-		red = max(red, 0.5 * exp(-pow(distance(q, nose_tip) / 0.011, 2.0)));
+		vec3 cheek = vec3(sign(q.x) * 0.040, 0.629, 0.118);
+		red = max(red, 0.36 * exp(-dot((q - cheek) / vec3(0.020, 0.015, 0.03), (q - cheek) / vec3(0.020, 0.015, 0.03))));
+		float nt_t = distance(q, nose_tip) / 0.012;
+		red = max(red, 0.32 * exp(-(nt_t * nt_t)));
 		vec3 ec = vec3(sign(q.x) * eye_c.x, eye_c.y, eye_c.z);
 		float de = distance(q, ec);
-		red = max(red, 0.65 * (1.0 - smoothstep(0.0115, 0.0135, de)) * step(ec.z + 0.002, q.z));  // lid margins
-		red = max(red, 0.25 * exp(-pow((de - 0.016) / 0.004, 2.0)) * step(ec.z, q.z));           // around the eyes
+		red = max(red, 0.32 * (1.0 - smoothstep(0.0115, 0.0135, de)) * step(ec.z + 0.002, q.z));  // soft lid margins
+		float ec_t = (de - 0.016) / 0.004;
+		red = max(red, 0.16 * exp(-(ec_t * ec_t)) * step(ec.z, q.z));           // around the eyes
 	}
-	red = clamp(red + 0.2 * crease, 0.0, 1.0);
-	vec3 flushed = alb * mix(vec3(1.0), under / max(max(under.r, under.g), under.b), 0.55);
-	alb = mix(alb, flushed, red * mix(0.75, 0.3, melanin));
+	red = clamp(red + 0.16 * c_eff, 0.0, 1.0);
+	vec3 flushed = alb * mix(vec3(1.0), under / max(max(under.r, under.g), under.b), 0.50);
+	alb = mix(alb, flushed, red * mix(0.68, 0.28, melanin));
 	// a few small moles and freckles: rare peaks of a fine noise, only where a coarse noise allows them (they cluster)
 	float mole = smoothstep(0.84, 0.92, vnoise(rp * 240.0 + vec3(11.0, 3.0, 7.0)).x)
-			* smoothstep(0.25, 0.65, vnoise(rp * 7.0 + vec3(5.0, 1.0, 2.0)).x) * fade_for(px, 240.0) * moles * (1.0 - 0.6 * face);
-	alb = mix(alb, alb * vec3(0.58, 0.45, 0.40), mole * 0.85);
+			* smoothstep(0.25, 0.65, vnoise(rp * 7.0 + vec3(5.0, 1.0, 2.0)).x) * fade_for(px, 240.0) * moles * (1.0 - 0.85 * face);
+	alb = mix(alb, alb * vec3(0.58, 0.45, 0.40), mole * 0.80);
 	// areola
 	alb = mix(alb, alb * vec3(0.80, 0.58, 0.53), v_mask.b * 0.85);
-	// creases a little darker
-	alb *= 1.0 - 0.12 * crease;
+	// creases a little darker (much gentler on the face so sockets and mouth corners do not read as dark hollows)
+	alb *= 1.0 - 0.10 * c_eff;
 	// lips, and the inside of the slightly parted mouth (well behind the lips' front)
 	float lmu = abs(rp.x - mouth.x) / mouth_w;
 	float ly = clamp(abs(rp.y - mouth.y) / 0.009, 0.0, 1.0);
@@ -371,23 +383,33 @@ void fragment() {
 	// eyelids: a little pinker and darker, as the skin there is thin
 	alb = mix(alb, alb * vec3(0.92, 0.78, 0.78), smoothstep(0.1, 0.8, reg.b) * 0.6);
 	alb = mix(alb, alb * vec3(0.45, 0.2, 0.2), smoothstep(0.2, 0.8, reg.a) * 0.85 * closed);   // the mouth behind the parted lips: shadowed red, not a void
-	// lid margins: a dark lash line along the upper margin (strands), a moist pink line along the lower one
+	// lid margins: a soft dark lash line / eyeliner along the upper margin, a subtle warm margin along the lower one
 	float lash = 0.0;
 	float wet_lid = 0.0;
 	if (face > 0.5) {
 		vec3 dl = rp - vec3(sign(rp.x) * eye_c.x, eye_c.y, eye_c.z);
 		float rd = length(dl);
-		float band = smoothstep(0.0108, 0.0114, rd) * (1.0 - smoothstep(0.0123, 0.0134, rd)) * step(0.002, dl.z);
-		float upper = smoothstep(0.0, 0.003, dl.y);
-		float strands = 0.55 + 0.45 * vnoise(vec3(rp.x * 1100.0, rp.y * 300.0, rp.z * 300.0)).x;
+		float band = smoothstep(0.0106, 0.0114, rd) * (1.0 - smoothstep(0.0126, 0.0140, rd)) * step(0.0015, dl.z);
+		float upper = smoothstep(-0.0005, 0.0028, dl.y);
+		float strands = 0.72 + 0.28 * vnoise(vec3(rp.x * 1100.0, rp.y * 300.0, rp.z * 300.0)).x;
 		lash = band * upper * strands;
 		wet_lid = band * (1.0 - upper);
-		alb = mix(alb, vec3(0.025, 0.017, 0.015), clamp(lash * 0.9, 0.0, 1.0));
-		alb = mix(alb, alb * vec3(1.1, 0.8, 0.8), wet_lid * 0.6);
+		alb = mix(alb, vec3(0.025, 0.017, 0.015), clamp(lash * 0.88, 0.0, 1.0));
+		alb = mix(alb, alb * vec3(0.84, 0.72, 0.72), wet_lid * 0.45);
 	}
-	// a photographic skin replaces the drawn colour (it carries its own lips, mottling and redness); creases stay
-	alb = mix(alb, photo_c * (1.0 - 0.12 * crease), use_photo);
-	alb = mix(alb, face_c.rgb * face_gain * (1.0 - 0.12 * crease), face_a);
+	// a photographic skin replaces the drawn colour (it carries its own lips, mottling and redness); creases stay subtle
+	alb = mix(alb, photo_c * (1.0 - 0.10 * c_eff), use_photo);
+	alb = mix(alb, face_c.rgb * face_gain * (1.0 - 0.06 * c_eff), face_a);
+	// keep a soft upper lashline and subtle lower lid shading even over a face texture so the lid margins sit seamlessly
+	if (face > 0.5 && face_a > 0.01) {
+		alb = mix(alb, vec3(0.026, 0.018, 0.016), clamp(lash * 0.72 * face_a, 0.0, 1.0));
+		alb = mix(alb, alb * vec3(0.76, 0.68, 0.68), clamp(wet_lid * 0.55 * face_a, 0.0, 1.0));
+	}
+	// keep closed-lip contact line softly shaded even with a face texture so the inner lip mesh never reads as a pale bar
+	if (face_a > 0.01) {
+		float lip_seam = near_line * smoothstep(0.0006, 0.0032, depth);
+		alb = mix(alb, alb * vec3(0.55, 0.34, 0.34), lip_seam * 0.72 * face_a);
+	}
 	alb = mix(alb, mix(tone, vec3(0.92, 0.78, 0.76), 0.6), nail * 0.8);
 
 	// brows and scalp hair, drawn over the skin
@@ -420,6 +442,15 @@ void fragment() {
 	}
 	alb = mix(alb, brow_col, clamp(brow_m, 0.0, 1.0) * 0.92 * (1.0 - face_a));
 	alb = mix(alb, hair_col, clamp(hair_m, 0.0, 1.0) * (1.0 - face_a));
+	if (bodysuit > 0.0) {
+		// rest pose: legs cut on a slant, a scoop neck between the shoulders, open at the arms
+		float ax = abs(rp.x);
+		float leg_cut = rp.y - (-0.085 + 0.62 * max(ax - 0.02, 0.0));
+		float neck_cut = (0.385 + 0.9 * ax * ax * 3.0) - rp.y;
+		float arm_cut = 0.165 - 0.22 * max(rp.y - 0.30, 0.0) - ax;
+		float in_suit = smoothstep(0.0, 0.002, min(leg_cut, min(neck_cut, arm_cut)));
+		alb = mix(alb, vec3(0.20, 0.21, 0.24), in_suit * bodysuit);
+	}
 	ALBEDO = clamp(alb, 0.0, 1.0);
 	if (debug_view == 1) {
 		ALBEDO = vec3(crease, 0.15, max(-cav, 0.0));
@@ -440,26 +471,28 @@ void fragment() {
 	}
 
 	// ---------------- gloss
-	float rough = 0.6 + 0.05 * n_mid.x;
+	float rough = 0.62 + 0.04 * n_mid.x;
 	if (face > 0.5) {
-		// T-zone: forehead and nose a little oilier
-		float tz = exp(-pow(rp.x / 0.022, 2.0)) * smoothstep(0.615, 0.64, rp.y) * (1.0 - smoothstep(0.71, 0.73, rp.y));
-		rough -= 0.10 * tz;
+		// T-zone: gentle natural satin sheen on nose bridge and upper cheeks (never greasy/plastic)
+		float tz_x = rp.x / 0.022;
+		float tz = exp(-(tz_x * tz_x)) * smoothstep(0.615, 0.64, rp.y) * (1.0 - smoothstep(0.71, 0.73, rp.y));
+		rough -= 0.06 * tz;
 	}
-	rough = mix(rough, 0.34, lip);                 // moist lips (0.2 read as lip gloss under the studio lamps)
-	rough = mix(rough, 0.16, wet_lid);
+	rough = mix(rough, 0.44, lip);                 // soft satin lips (no harsh white ridge specular)
+	rough = mix(rough, 0.58, wet_lid);             // prevent bright white highlight ring on the lower lid edge
 	rough = mix(rough, 0.25, nail);
 	rough = mix(rough, 0.72, clamp(hair_m + brow_m, 0.0, 1.0));
-	rough += 0.10 * crease;
+	rough += 0.14 * crease;
 	ROUGHNESS = clamp(rough, 0.05, 1.0);
-	v_oil = mix(1.0, 0.35, clamp(hair_m + brow_m, 0.0, 1.0)) * (1.0 - 0.6 * crease);
-	v_oil = mix(v_oil, 1.9, clamp(lip + wet_lid, 0.0, 1.0));        // the sharp lobe is what makes lips and lid margins look wet
-	SPECULAR = specular_amount * (1.0 - 0.7 * crease) * (1.0 - groove) * (1.0 + 0.5 * lip);
-	AO = (1.0 - 0.5 * crease) * (1.0 - 0.9 * groove);
-	AO_LIGHT_AFFECT = groove * 0.9;
+	v_oil = mix(0.88, 0.30, clamp(hair_m + brow_m, 0.0, 1.0)) * (1.0 - 0.85 * crease);
+	v_oil = mix(v_oil, 0.95, lip);
+	v_oil = mix(v_oil, 0.28, wet_lid);
+	SPECULAR = specular_amount * (1.0 - 0.85 * crease) * (1.0 - groove) * (1.0 - 0.7 * wet_lid) * (1.0 + 0.10 * lip);
+	AO = (1.0 - 0.45 * c_eff) * (1.0 - 0.85 * groove);
+	AO_LIGHT_AFFECT = groove * 0.85;
 	// the faint fuzz of skin: a soft sheen at grazing angles, less where the hair is drawn
-	RIM = 0.18 * (1.0 - clamp(hair_m + brow_m, 0.0, 1.0)) * (1.0 - groove);
-	RIM_TINT = 0.55;
+	RIM = 0.22 * (1.0 - clamp(hair_m + brow_m, 0.0, 1.0)) * (1.0 - groove);
+	RIM_TINT = 0.50;
 	SSS_STRENGTH = sss * (1.0 - clamp(hair_m, 0.0, 1.0));
 	SSS_TRANSMITTANCE_COLOR = vec4(under, 1.0);
 	SSS_TRANSMITTANCE_DEPTH = 0.004 + 0.012 * v_thin;
@@ -475,8 +508,9 @@ float d_ggx(float ndh, float r) {
 
 float v_smith(float ndl, float ndv, float r) {
 	float a = r * r;
-	float gv = ndl * sqrt(ndv * ndv * (1.0 - a) + a);
-	float gl = ndv * sqrt(ndl * ndl * (1.0 - a) + a);
+	float a2 = a * a;
+	float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+	float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
 	return 0.5 / max(gv + gl, 1e-5);
 }
 
@@ -484,32 +518,39 @@ float v_smith(float ndl, float ndv, float r) {
 // ALBEDO afterwards; SPECULAR_LIGHT is used as is.
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	// scattering: a slightly soft terminator, warmer on its lit side. The red is kept on the lit side: past the
-	// terminator the shadow map is unreliable (normal bias), and a red wrap there showed as orange lines along the
-	// limbs where a second lamp lifted the shadow.
-	float soft = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
-	vec3 diff = vec3(soft) + glow_col * exp(-pow((ndl - 0.14) / 0.14, 2.0));
-	// thin parts lit from behind glow red
-	float back_t = v_thin * clamp(-ndl, 0.0, 1.0) * pow(clamp(dot(VIEW, -LIGHT) * 0.5 + 0.5, 0.0, 1.0), 2.0);
-	vec3 through = back_t * vec3(0.9, 0.28, 0.16) * 0.8;
+	// analytical pre-integrated skin subsurface scattering: red wraps gently furthest past the terminator, green less,
+	// blue least, energy-normalized so fair skin stays natural and sculpted without washing out.
+	float w_base = max(wrap, sss_wrap * mix(0.80, 1.05, v_face));
+	vec3 w_rgb = vec3(w_base, w_base * 0.58, w_base * 0.32) * mix(1.0, 0.55, melanin);
+	vec3 soft_rgb = clamp((vec3(ndl) + w_rgb) / ((vec3(1.0) + w_rgb) * (vec3(1.0) + w_rgb * 0.52)), 0.0, 1.0);
+	// energy-balanced terminator scatter glow on the lit-to-grazing band
+	float term_t = (ndl - 0.12) / 0.18;
+	float term = exp(-(term_t * term_t)) * smoothstep(-0.14, 0.24, ndl);
+	vec3 diff = soft_rgb + glow_col * mix(1.0, 0.45, melanin) * term;
+	// thin parts lit from behind glow warm red
+	float back_ang = clamp(dot(VIEW, -LIGHT) * 0.5 + 0.5, 0.0, 1.0);
+	float back_t = v_thin * clamp(-ndl, 0.0, 1.0) * (back_ang * back_ang);
+	vec3 through = back_t * vec3(0.9, 0.30, 0.18) * 0.85;
 	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (diff + through) / PI_;
 
 	// two GGX lobes (d'Eon and Luebke's skin model: a broad and a sharp one), Schlick Fresnel at F0 0.028
 	float nl = clamp(ndl, 0.0, 1.0);
 	if (nl > 0.0) {
-		vec3 H = normalize(LIGHT + VIEW);
+		vec3 HV = LIGHT + VIEW;
+		vec3 H = HV / max(length(HV), 1e-6);
 		float ndh = clamp(dot(NORMAL, H), 0.0, 1.0);
 		float ndv = clamp(dot(NORMAL, VIEW), 1e-4, 1.0);
 		float ldh = clamp(dot(LIGHT, H), 0.0, 1.0);
-		float f0 = 0.028;
-		float F = f0 + (1.0 - f0) * pow(1.0 - ldh, 5.0);
+		float f0 = 0.026;
+		float onem = max(1.0 - ldh, 0.0);
+		float F = f0 + (1.0 - f0) * (onem * onem * onem * onem * onem);
 		float r1 = ROUGHNESS;
-		float r2 = ROUGHNESS * 0.55;
-		float D = 0.88 * d_ggx(ndh, r1) + 0.12 * d_ggx(ndh, r2);
-		float V = v_smith(nl, ndv, mix(r1, r2, 0.15));
+		float r2 = ROUGHNESS * 0.62;
+		float D = 0.91 * d_ggx(ndh, r1) + 0.09 * d_ggx(ndh, r2);
+		float V = v_smith(nl, ndv, mix(r1, r2, 0.12));
 		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (F * D * V * nl) * v_oil;
 	}
 	// peach fuzz: the fine vellus hair catches light at grazing angles on the lit side
-	float graze = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * graze * nl * 0.12 / PI_;
+	float graze = pow(max(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1e-6), 3.6);
+	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * graze * nl * 0.15 / PI_;
 }

@@ -39,7 +39,7 @@ FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365
 # for the similarity: eye corners, nose bridge and tip, mouth corners, chin, temples
 STABLE = [33, 133, 362, 263, 168, 6, 197, 1, 61, 291, 152, 234, 454, 10]
 FIT_INNER_LIPS = True
-LIP_TUCK = 0.003        # m
+LIP_TUCK = 0.0016       # m: gentle closure without folding coarse lip triangles
 MAX_SNAP_PX = 10.0      # a mannequin landmark further than this from any projected vertex is not used
 MAX_OFFSET = 0.025      # m: offsets are clamped to this (a bad landmark must not tear the head)
 
@@ -137,7 +137,7 @@ def main():
         key.setdefault(p, []).append(v)
     pts = np.array(list(key.keys()))
     vals = np.array([np.mean(v, axis=0) for v in key.values()])
-    rbf = RBFInterpolator(pts, vals, kernel='thin_plate_spline', smoothing=1e-6)
+    rbf = RBFInterpolator(pts, vals, kernel='thin_plate_spline', smoothing=2.5e-6)
     d = rbf(base[head])
     # fade out over the neck: full at the jaw line, none 8 cm below the chin
     w = np.clip((base[head, 1] - (chin_y - 0.08)) / 0.06, 0.0, 1.0)
