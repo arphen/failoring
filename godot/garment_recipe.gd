@@ -15,10 +15,11 @@ const Draft = preload("res://draft.gd")
 const Shapes = preload("res://shapes.gd")
 const Table = preload("res://table.gd")
 const Seams = preload("res://seams.gd")
+const PlanLoader = preload("res://plan_loader.gd")
 
 const FORMAT := "failoring-garment/1"
 const FABRICS := ["cotton_poplin", "cotton_crepe", "denim_12oz", "linen_medium", "wool_suiting", "silk_charmeuse",
-	"polyester_chiffon", "canvas_heavy", "cotton_jersey", "lambskin_leather"]
+	"polyester_chiffon", "canvas_heavy", "cotton_jersey", "lambskin_leather", "wellness_fleece"]
 const DRAFTS := ["tank", "crop", "shirt", "pants"]
 const CATEGORIES := ["tops", "bottoms", "skirts", "dresses", "custom"]
 # edge names of the shapes, by edge index (edge i runs from outline point i to point i + 1, counter-clockwise)
@@ -56,16 +57,16 @@ static func body_vars(body: Dictionary, wrap_helper: FailoringWrap) -> Dictionar
 static func expand(recipe: Dictionary, body: Dictionary, wrap_helper: FailoringWrap) -> Dictionary:
 	var ctx := {"vars": body_vars(body, wrap_helper), "errors": [], "warnings": []}
 	# keys the format does not have are ignored: say so, an invented key is a misunderstanding worth knowing about
-	_unknown(recipe, ["format", "name", "category", "fabric", "notes", "include", "pieces", "seams"], "recipe", ctx)
+	_unknown(recipe, ["format", "name", "category", "fabric", "color", "notes", "include", "pieces", "seams"], "recipe", ctx)
 	for r in recipe.get("pieces", []):
 		if r is Dictionary:
-			_unknown(r, ["id", "name", "shape", "outline", "edges", "holes", "around", "wrap", "grain"], "piece '%s'" % r.get("id", "?"), ctx)
+			_unknown(r, ["id", "name", "shape", "outline", "edges", "holes", "around", "wrap", "grain", "fabric", "color"], "piece '%s'" % r.get("id", "?"), ctx)
 	for r in recipe.get("seams", []):
 		if r is Dictionary:
 			_unknown(r, ["a", "b", "reverse"], "seam %s" % JSON.stringify(r), ctx)
 	for r in recipe.get("include", []):
 		if r is Dictionary:
-			_unknown(r, ["draft", "opt", "prefix"], "include", ctx)
+			_unknown(r, ["draft", "opt", "prefix", "fabric", "color"], "include", ctx)
 	var pieces := []
 	var names := {}       # pid -> [edge name per edge index]
 	var groups := {}      # around id -> [copy ids]
@@ -74,6 +75,7 @@ static func expand(recipe: Dictionary, body: Dictionary, wrap_helper: FailoringW
 	if not fabric in FABRICS:
 		ctx["errors"].append("fabric '%s' is not one of %s" % [fabric, ", ".join(FABRICS)])
 		fabric = "cotton_poplin"
+	var mat := _material(fabric, recipe.get("color", ""), "recipe", ctx)
 	# drafted parts first: they come with their own pieces and seams
 	for inc in recipe.get("include", []):
 		if not (inc is Dictionary) or not DRAFTS.has(String(inc.get("draft", ""))):
@@ -83,8 +85,10 @@ static func expand(recipe: Dictionary, body: Dictionary, wrap_helper: FailoringW
 		opt["names"] = true
 		var d: Dictionary = _draft(String(inc["draft"]), body, wrap_helper, opt)
 		var prefix := String(inc.get("prefix", ""))
+		var imat := _own_material(inc, fabric, mat, "include %s" % inc["draft"], ctx)
 		for p in d["pieces"]:
 			var q: Dictionary = (p as Dictionary).duplicate(true)
+			q.merge(imat, true)
 			q["id"] = prefix + String(q["id"])
 			names[q["id"]] = q.get("names", [])
 			q.erase("names")
@@ -135,6 +139,7 @@ static func expand(recipe: Dictionary, body: Dictionary, wrap_helper: FailoringW
 			ctx["errors"].append("%s: wrap needs \"y\", the height of the piece's lowest point above the floor (m)" % where)
 		var base := {"name": String(raw.get("name", pid)), "outline": outline, "grain": float(_eval(raw.get("grain", PI * 0.5), ctx, where)),
 			"wrap": wrap}
+		base.merge(_own_material(raw, fabric, mat, where, ctx), true)
 		if not holes.is_empty():
 			base["holes"] = holes
 		var n := int(raw.get("around", 0))
@@ -228,10 +233,60 @@ static func expand(recipe: Dictionary, body: Dictionary, wrap_helper: FailoringW
 	var cat := String(recipe.get("category", "custom"))
 	if not cat in CATEGORIES:
 		ctx["warnings"].append("category '%s' unknown, using custom (%s)" % [cat, ", ".join(CATEGORIES)])
-	var plan := {"name": String(recipe.get("name", "Garment")), "fabric": fabric, "notes": String(recipe.get("notes", "")),
-		"pieces": pieces, "seams": seams}
+	var plan := {"name": String(recipe.get("name", "Garment")), "fabric": fabric, "color": mat["color"],
+		"colorway": mat["colorway"], "notes": String(recipe.get("notes", "")), "pieces": pieces, "seams": seams}
 	_check(plan, names, ctx)
 	return {"plan": plan, "errors": ctx["errors"], "warnings": ctx["warnings"], "edges": names, "vars": ctx["vars"]}
+
+
+static var _buy_cache: Dictionary = {}
+static var _buy_loaded := false
+
+# The orderable side of a fabric (materials/fabrics.json "buy": supplier, width, price, colourways), {} if it has none.
+static func buy_of(fabric: String) -> Dictionary:
+	if not _buy_loaded:
+		_buy_loaded = true
+		for f in PlanLoader.load_json("res://materials/fabrics.json").get("fabrics", []):
+			var fid := String(f.get("id", ""))
+			if fid != "" and f.has("buy"):
+				_buy_cache[fid] = f["buy"]
+	return _buy_cache.get(fabric, {})
+
+
+# Fabric and colour for a recipe colour spec: a colourway of the fabric ("pink": its "buy" colours) or a "#rrggbb" hex;
+# "" gives the fabric's display colour. -> {fabric, color (hex), colorway ("" for a hex)}.
+static func _material(fabric: String, spec, where: String, ctx: Dictionary) -> Dictionary:
+	var c := String(spec)
+	var out := {"fabric": fabric, "color": String(Table.FABRIC_COLORS.get(fabric, "#9fb7d6")), "colorway": ""}
+	if c == "":
+		return out
+	if c.begins_with("#"):
+		if not c.substr(1).is_valid_hex_number() or c.length() != 7:
+			ctx["errors"].append("%s: color '%s' is not a #rrggbb hex" % [where, c])
+		else:
+			out["color"] = c
+		return out
+	var ways: Dictionary = buy_of(fabric).get("colors", {})
+	if not ways.has(c):
+		ctx["errors"].append(("%s: color '%s' is not a colourway of %s: %s, or a #rrggbb hex" % [where, c, fabric, ", ".join(PackedStringArray(ways.keys()))])
+			if not ways.is_empty() else ("%s: fabric %s has no colourways to order (materials/fabrics.json \"buy\"): give a #rrggbb hex" % [where, fabric]))
+		return out
+	out["color"] = String(ways[c]["hex"])
+	out["colorway"] = c
+	return out
+
+
+# The plan keys for a piece (or include) that names its own "fabric" or "color": {fabric, color, colorway}. One that
+# names neither keeps the garment's fabric and colour (the editor's fabric menu and colour picker change them), and gets
+# only the colourway (./garment order).
+static func _own_material(raw: Dictionary, fabric: String, mat: Dictionary, where: String, ctx: Dictionary) -> Dictionary:
+	if not raw.has("fabric") and not raw.has("color"):
+		return {"colorway": mat["colorway"]}
+	var f := String(raw.get("fabric", fabric))
+	if not f in FABRICS:
+		ctx["errors"].append("%s: fabric '%s' is not one of %s" % [where, f, ", ".join(FABRICS)])
+		f = fabric
+	return _material(f, raw.get("color", ""), where, ctx)
 
 
 # A piece round the body (wrap.ring) sewn by its top edge to a shorter edge starts gathered (wrap.gather, wrap.gd): on
@@ -440,6 +495,13 @@ static func _ename(names: Dictionary, pid: String, e: int) -> String:
 
 # Human-readable table of the expanded plan: pieces with edges (index, name, length) and seams with lengths and
 # gather ratio. What an agent reads to pick edges and check that seams pair the right sides.
+# " color=petrol (#0d625f)" for a plan or piece with a colour, "" without.
+static func _color_text(d: Dictionary) -> String:
+	if String(d.get("colorway", "")) != "":
+		return " color=%s (%s)" % [d["colorway"], d.get("color", "")]
+	return (" color=%s" % d["color"]) if d.has("color") else ""
+
+
 static func describe(res: Dictionary) -> String:
 	var plan: Dictionary = res["plan"]
 	var names: Dictionary = res["edges"]
@@ -449,7 +511,7 @@ static func describe(res: Dictionary) -> String:
 	for s in plan["seams"]:
 		sewn["%s:%d" % [s["a"][0], s["a"][1]]] = true
 		sewn["%s:%d" % [s["b"][0], s["b"][1]]] = true
-	out.append("GARMENT %s  fabric=%s  pieces=%d seams=%d" % [plan["name"], plan["fabric"], plan["pieces"].size(), plan["seams"].size()])
+	out.append("GARMENT %s  fabric=%s%s  pieces=%d seams=%d" % [plan["name"], plan["fabric"], _color_text(plan), plan["pieces"].size(), plan["seams"].size()])
 	for p in plan["pieces"]:
 		by_id[p["id"]] = p
 		var o: Array = p["outline"]
@@ -458,7 +520,8 @@ static func describe(res: Dictionary) -> String:
 		out.append("PIECE %s  %.0fx%.0f cm  wrap: theta=%s y=%.3f m (top at %.3f)%s" % [p["id"], (float(bb[2]) - float(bb[0])) * 100.0,
 			(float(bb[3]) - float(bb[1])) * 100.0, str(w.get("theta", w.get("mode", "?"))), float(w.get("y", 0.0)),
 			float(w.get("y", 0.0)) + float(bb[3]) - float(bb[1]), ((" ring=%s" % str(w["ring"])) if w.has("ring") else "")
-			+ ((" starts gathered %.2fx" % float(w["gather"])) if w.has("gather") else "")])
+			+ ((" starts gathered %.2fx" % float(w["gather"])) if w.has("gather") else "")
+			+ ((" fabric=%s%s" % [p.get("fabric", plan["fabric"]), _color_text(p)]) if p.has("color") else "")])
 		# numbered families (neck0..neck11 of a drafted piece) on one line each
 		var edges := PackedStringArray()
 		var e := 0

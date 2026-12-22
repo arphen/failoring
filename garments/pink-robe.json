@@ -1,0 +1,2061 @@
+{
+ "format": "failoring-garment/1",
+ "name": "Pink plush robe",
+ "category": "custom",
+ "fabric": "wellness_fleece",
+ "color": "pink",
+ "notes": "Spa bath robe in Stoffe Werning Wellness Fleece: pink body, petrol shawl collar running into front bands down to a hem band (the robe framed in petrol), cuffs and tie sash (./garment order: what to buy). Open down the front: V wrap neckline to the waist, fronts overlapping 7 cm below it, held shut by a separate sash through belt loops at the side seams, tied at the front (knot and two tails; the robe opens when it is untied). The sash shows on top of the robe at Ultra quality: at Preview cloth passes through cloth and it sinks under the robe, 3/4 bell sleeves with cuffs, flared mid-calf skirt joined at the hip line. Bodice numbers are the drafted shirt for the average body, split at centre front. Cutting: tape each bodice piece to its skirt piece along the hip line and cut them as one (the tool joins them with a seam). Sash: one strip 12 cm x 2 m folded to 5 cm (two strips across the bolt, joined at the back), two belt loops at the side seams just under the waist.",
+ "pieces": [
+  {
+   "id": "frontL",
+   "name": "Front left",
+   "outline": [
+    [
+     -0.07,
+     0.0
+    ],
+    [
+     0.2763,
+     0
+    ],
+    [
+     0.2586,
+     0.05
+    ],
+    [
+     0.2403,
+     0.1
+    ],
+    [
+     0.2227,
+     0.15
+    ],
+    [
+     0.2128,
+     0.2
+    ],
+    [
+     0.2194,
+     0.25
+    ],
+    [
+     0.2253,
+     0.3029
+    ],
+    [
+     0.2343,
+     0.3504
+    ],
+    [
+     0.2196,
+     0.3979
+    ],
+    [
+     0.2119,
+     0.4454
+    ],
+    [
+     0.2035,
+     0.4929
+    ],
+    [
+     0.1858,
+     0.5179
+    ],
+    [
+     0.122,
+     0.5429
+    ],
+    [
+     0.09,
+     0.5429
+    ],
+    [
+     -0.07,
+     0.214
+    ]
+   ],
+   "edges": [
+    "hem",
+    "low0",
+    "low1",
+    "low2",
+    "low3",
+    "side0",
+    "side1",
+    "arm2",
+    "arm3",
+    "arm4",
+    "arm5",
+    "sh6",
+    "sh7",
+    "strapR",
+    "vneck",
+    "cf"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": "y_hip",
+    "clear": 0.03
+   }
+  },
+  {
+   "id": "frontR",
+   "name": "Front right",
+   "outline": [
+    [
+     0.07,
+     0.0
+    ],
+    [
+     0.07,
+     0.214
+    ],
+    [
+     -0.09,
+     0.5429
+    ],
+    [
+     -0.122,
+     0.5429
+    ],
+    [
+     -0.1858,
+     0.5179
+    ],
+    [
+     -0.2035,
+     0.4929
+    ],
+    [
+     -0.2119,
+     0.4454
+    ],
+    [
+     -0.2196,
+     0.3979
+    ],
+    [
+     -0.2343,
+     0.3504
+    ],
+    [
+     -0.2253,
+     0.3029
+    ],
+    [
+     -0.2194,
+     0.25
+    ],
+    [
+     -0.2128,
+     0.2
+    ],
+    [
+     -0.2227,
+     0.15
+    ],
+    [
+     -0.2403,
+     0.1
+    ],
+    [
+     -0.2586,
+     0.05
+    ],
+    [
+     -0.2763,
+     0
+    ]
+   ],
+   "edges": [
+    "cf",
+    "vneck",
+    "strapL",
+    "shL7",
+    "shL6",
+    "armL5",
+    "armL4",
+    "armL3",
+    "armL2",
+    "sideL1",
+    "sideL0",
+    "lowL3",
+    "lowL2",
+    "lowL1",
+    "lowL0",
+    "hem"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": "y_hip",
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "back",
+   "name": "Back",
+   "outline": [
+    [
+     -0.2703,
+     0.0
+    ],
+    [
+     0.2703,
+     0
+    ],
+    [
+     0.2599,
+     0.05
+    ],
+    [
+     0.2478,
+     0.1
+    ],
+    [
+     0.2323,
+     0.15
+    ],
+    [
+     0.2187,
+     0.2
+    ],
+    [
+     0.2216,
+     0.25
+    ],
+    [
+     0.231,
+     0.3029
+    ],
+    [
+     0.2338,
+     0.3504
+    ],
+    [
+     0.2196,
+     0.3979
+    ],
+    [
+     0.2455,
+     0.4454
+    ],
+    [
+     0.2279,
+     0.4929
+    ],
+    [
+     0.2021,
+     0.5179
+    ],
+    [
+     0.1311,
+     0.5429
+    ],
+    [
+     0.0991,
+     0.5429
+    ],
+    [
+     0.0977,
+     0.5379
+    ],
+    [
+     0.0934,
+     0.5329
+    ],
+    [
+     0.0858,
+     0.5279
+    ],
+    [
+     0.0739,
+     0.5229
+    ],
+    [
+     0.0548,
+     0.5179
+    ],
+    [
+     0,
+     0.5129
+    ],
+    [
+     -0.0548,
+     0.5179
+    ],
+    [
+     -0.0739,
+     0.5229
+    ],
+    [
+     -0.0858,
+     0.5279
+    ],
+    [
+     -0.0934,
+     0.5329
+    ],
+    [
+     -0.0977,
+     0.5379
+    ],
+    [
+     -0.0991,
+     0.5429
+    ],
+    [
+     -0.1311,
+     0.5429
+    ],
+    [
+     -0.2021,
+     0.5179
+    ],
+    [
+     -0.2279,
+     0.4929
+    ],
+    [
+     -0.2455,
+     0.4454
+    ],
+    [
+     -0.2196,
+     0.3979
+    ],
+    [
+     -0.2338,
+     0.3504
+    ],
+    [
+     -0.231,
+     0.3029
+    ],
+    [
+     -0.2216,
+     0.25
+    ],
+    [
+     -0.2187,
+     0.2
+    ],
+    [
+     -0.2323,
+     0.15
+    ],
+    [
+     -0.2478,
+     0.1
+    ],
+    [
+     -0.2599,
+     0.05
+    ]
+   ],
+   "edges": [
+    "hem",
+    "low0",
+    "low1",
+    "low2",
+    "low3",
+    "side0",
+    "side1",
+    "arm2",
+    "arm3",
+    "arm4",
+    "arm5",
+    "sh6",
+    "sh7",
+    "strapR",
+    "neck0",
+    "neck1",
+    "neck2",
+    "neck3",
+    "neck4",
+    "neck5",
+    "neck6",
+    "neck7",
+    "neck8",
+    "neck9",
+    "neck10",
+    "neck11",
+    "strapL",
+    "shL7",
+    "shL6",
+    "armL5",
+    "armL4",
+    "armL3",
+    "armL2",
+    "sideL1",
+    "sideL0",
+    "lowL3",
+    "lowL2",
+    "lowL1",
+    "lowL0"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 180,
+    "y": "y_hip",
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "sleeveL",
+   "name": "Left sleeve",
+   "outline": [
+    [
+     0,
+     0
+    ],
+    [
+     0.436,
+     0
+    ],
+    [
+     0.3964,
+     0.3
+    ],
+    [
+     0.3488,
+     0.3
+    ],
+    [
+     0.2992,
+     0.3
+    ],
+    [
+     0.2451,
+     0.3
+    ],
+    [
+     0.1945,
+     0.3
+    ],
+    [
+     0.1462,
+     0.3
+    ],
+    [
+     0.0981,
+     0.3
+    ],
+    [
+     0.0484,
+     0.3
+    ],
+    [
+     0,
+     0.3
+    ]
+   ],
+   "edges": [
+    "hem",
+    "seamR",
+    "topB3",
+    "topB2",
+    "topB1",
+    "topB0",
+    "topA3",
+    "topA2",
+    "topA1",
+    "topA0",
+    "seamL"
+   ],
+   "wrap": {
+    "clear": 0.02,
+    "mode": "arm",
+    "phiSeam": -90,
+    "sTop": 0.06,
+    "side": "L",
+    "y": 0,
+    "loose": 0.02
+   }
+  },
+  {
+   "id": "sleeveR",
+   "name": "Right sleeve",
+   "outline": [
+    [
+     0,
+     0
+    ],
+    [
+     0.436,
+     0
+    ],
+    [
+     0.3964,
+     0.3
+    ],
+    [
+     0.348,
+     0.3
+    ],
+    [
+     0.2983,
+     0.3
+    ],
+    [
+     0.2501,
+     0.3
+    ],
+    [
+     0.2019,
+     0.3
+    ],
+    [
+     0.1512,
+     0.3
+    ],
+    [
+     0.0971,
+     0.3
+    ],
+    [
+     0.0476,
+     0.3
+    ],
+    [
+     0,
+     0.3
+    ]
+   ],
+   "edges": [
+    "hem",
+    "seamR",
+    "topB3",
+    "topB2",
+    "topB1",
+    "topB0",
+    "topA3",
+    "topA2",
+    "topA1",
+    "topA0",
+    "seamL"
+   ],
+   "wrap": {
+    "clear": 0.02,
+    "mode": "arm",
+    "phiSeam": 90,
+    "sTop": 0.06,
+    "side": "R",
+    "y": 0,
+    "loose": 0.02
+   }
+  },
+  {
+   "id": "lapelL",
+   "name": "Shawl lapel left",
+   "color": "petrol",
+   "outline": [
+    [
+     -0.07,
+     0.0
+    ],
+    [
+     -0.02,
+     0.0
+    ],
+    [
+     0.18,
+     0.3289
+    ],
+    [
+     0.09,
+     0.3289
+    ]
+   ],
+   "edges": [
+    "bottom",
+    "outer",
+    "top",
+    "inner"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": "y_hip + 0.214",
+    "clear": 0.045
+   }
+  },
+  {
+   "id": "lapelR",
+   "name": "Shawl lapel right",
+   "color": "petrol",
+   "outline": [
+    [
+     -0.09,
+     0.3289
+    ],
+    [
+     -0.18,
+     0.3289
+    ],
+    [
+     0.02,
+     0.0
+    ],
+    [
+     0.07,
+     0.0
+    ]
+   ],
+   "edges": [
+    "top",
+    "outer",
+    "bottom",
+    "inner"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": "y_hip + 0.214",
+    "clear": 0.035
+   }
+  },
+  {
+   "id": "collarB",
+   "name": "Back collar",
+   "color": "petrol",
+   "outline": [
+    [
+     0.1858,
+     0.1007
+    ],
+    [
+     0.0991,
+     0.12
+    ],
+    [
+     0.0977,
+     0.115
+    ],
+    [
+     0.0934,
+     0.11
+    ],
+    [
+     0.0858,
+     0.105
+    ],
+    [
+     0.0739,
+     0.1
+    ],
+    [
+     0.0548,
+     0.095
+    ],
+    [
+     0,
+     0.09
+    ],
+    [
+     -0.0548,
+     0.095
+    ],
+    [
+     -0.0739,
+     0.1
+    ],
+    [
+     -0.0858,
+     0.105
+    ],
+    [
+     -0.0934,
+     0.11
+    ],
+    [
+     -0.0977,
+     0.115
+    ],
+    [
+     -0.0991,
+     0.12
+    ],
+    [
+     -0.1858,
+     0.1007
+    ],
+    [
+     -0.1608,
+     0.0604
+    ],
+    [
+     -0.09,
+     0.009
+    ],
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.09,
+     0.009
+    ],
+    [
+     0.1608,
+     0.0604
+    ]
+   ],
+   "edges": [
+    "endR",
+    "neck0",
+    "neck1",
+    "neck2",
+    "neck3",
+    "neck4",
+    "neck5",
+    "neck6",
+    "neck7",
+    "neck8",
+    "neck9",
+    "neck10",
+    "neck11",
+    "endL",
+    "out0",
+    "out1",
+    "out2",
+    "out3",
+    "out4",
+    "out5"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 180,
+    "y": "y_hip + 0.4229",
+    "clear": 0.032
+   }
+  },
+  {
+   "id": "cuffL",
+   "name": "Left cuff",
+   "color": "petrol",
+   "outline": [
+    [
+     0,
+     0
+    ],
+    [
+     0.436,
+     0
+    ],
+    [
+     0.436,
+     0.1
+    ],
+    [
+     0,
+     0.1
+    ]
+   ],
+   "edges": [
+    "hem",
+    "seamR",
+    "top",
+    "seamL"
+   ],
+   "wrap": {
+    "clear": 0.02,
+    "mode": "arm",
+    "phiSeam": -90,
+    "sTop": 0.36,
+    "side": "L",
+    "y": 0,
+    "loose": 0.02
+   }
+  },
+  {
+   "id": "cuffR",
+   "name": "Right cuff",
+   "color": "petrol",
+   "outline": [
+    [
+     0,
+     0
+    ],
+    [
+     0.436,
+     0
+    ],
+    [
+     0.436,
+     0.1
+    ],
+    [
+     0,
+     0.1
+    ]
+   ],
+   "edges": [
+    "hem",
+    "seamR",
+    "top",
+    "seamL"
+   ],
+   "wrap": {
+    "clear": 0.02,
+    "mode": "arm",
+    "phiSeam": 90,
+    "sTop": 0.36,
+    "side": "R",
+    "y": 0,
+    "loose": 0.02
+   }
+  },
+  {
+   "id": "skirtL",
+   "name": "Skirt front left",
+   "outline": [
+    [
+     -0.1386,
+     0
+    ],
+    [
+     0.3449,
+     0
+    ],
+    [
+     0.2763,
+     "y_hip - y_knee + 0.13"
+    ],
+    [
+     -0.07,
+     "y_hip - y_knee + 0.13"
+    ]
+   ],
+   "edges": [
+    "hem",
+    "side",
+    "top",
+    "opening"
+   ],
+   "wrap": {
+    "theta": 36,
+    "y": "y_knee - 0.13",
+    "ring": 3.27,
+    "clear": 0.022
+   }
+  },
+  {
+   "id": "skirtR",
+   "name": "Skirt front right",
+   "outline": [
+    [
+     -0.3449,
+     0
+    ],
+    [
+     0.1386,
+     0
+    ],
+    [
+     0.07,
+     "y_hip - y_knee + 0.13"
+    ],
+    [
+     -0.2763,
+     "y_hip - y_knee + 0.13"
+    ]
+   ],
+   "edges": [
+    "hem",
+    "opening",
+    "top",
+    "side"
+   ],
+   "wrap": {
+    "theta": 324,
+    "y": "y_knee - 0.13",
+    "ring": 3.27,
+    "clear": 0.012
+   }
+  },
+  {
+   "id": "skirt_back",
+   "name": "Skirt back",
+   "shape": {
+    "kind": "trapezoid",
+    "top": 0.5407,
+    "bottom": "hip * 0.85",
+    "h": "y_hip - y_knee + 0.13"
+   },
+   "wrap": {
+    "theta": 180,
+    "y": "y_knee - 0.13",
+    "ring": 2,
+    "clear": 0.012
+   }
+  },
+  {
+   "id": "bandL",
+   "name": "Front band left (bodice)",
+   "color": "petrol",
+   "outline": [
+    [
+     -0.07,
+     0
+    ],
+    [
+     -0.02,
+     0
+    ],
+    [
+     -0.02,
+     0.214
+    ],
+    [
+     -0.07,
+     0.214
+    ]
+   ],
+   "edges": [
+    "bottom",
+    "inner",
+    "top",
+    "edge"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": "y_hip",
+    "clear": 0.04
+   }
+  },
+  {
+   "id": "bandR",
+   "name": "Front band right (bodice)",
+   "color": "petrol",
+   "outline": [
+    [
+     0.02,
+     0
+    ],
+    [
+     0.07,
+     0
+    ],
+    [
+     0.07,
+     0.214
+    ],
+    [
+     0.02,
+     0.214
+    ]
+   ],
+   "edges": [
+    "bottom",
+    "edge",
+    "top",
+    "inner"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": "y_hip",
+    "clear": 0.025
+   }
+  },
+  {
+   "id": "band_skirtL",
+   "name": "Front band left (skirt)",
+   "color": "petrol",
+   "outline": [
+    [
+     -0.1386,
+     0
+    ],
+    [
+     -0.0886,
+     0
+    ],
+    [
+     -0.020000000000000004,
+     "y_hip - y_knee + 0.13"
+    ],
+    [
+     -0.07,
+     "y_hip - y_knee + 0.13"
+    ]
+   ],
+   "edges": [
+    "bottom",
+    "inner",
+    "top",
+    "edge"
+   ],
+   "wrap": {
+    "theta": 336,
+    "ring": 29.1,
+    "clear": 0.012,
+    "y": "y_knee - 0.13"
+   }
+  },
+  {
+   "id": "band_skirtR",
+   "name": "Front band right (skirt)",
+   "color": "petrol",
+   "outline": [
+    [
+     0.0886,
+     0
+    ],
+    [
+     0.1386,
+     0
+    ],
+    [
+     0.07,
+     "y_hip - y_knee + 0.13"
+    ],
+    [
+     0.020000000000000004,
+     "y_hip - y_knee + 0.13"
+    ]
+   ],
+   "edges": [
+    "bottom",
+    "edge",
+    "top",
+    "inner"
+   ],
+   "wrap": {
+    "theta": 24,
+    "ring": 27.05,
+    "clear": 0.04,
+    "y": "y_knee - 0.13"
+   }
+  },
+  {
+   "id": "hemL",
+   "name": "Hem band left",
+   "color": "petrol",
+   "outline": [
+    [
+     -0.145,
+     0
+    ],
+    [
+     0.3512,
+     0
+    ],
+    [
+     0.3449,
+     0.05
+    ],
+    [
+     -0.1386,
+     0.05
+    ]
+   ],
+   "edges": [
+    "bottom",
+    "side",
+    "top",
+    "open"
+   ],
+   "wrap": {
+    "theta": 36,
+    "y": "y_knee - 0.18",
+    "ring": 3.27,
+    "clear": 0.022
+   }
+  },
+  {
+   "id": "hemR",
+   "name": "Hem band right",
+   "color": "petrol",
+   "outline": [
+    [
+     -0.3512,
+     0
+    ],
+    [
+     0.145,
+     0
+    ],
+    [
+     0.1386,
+     0.05
+    ],
+    [
+     -0.3449,
+     0.05
+    ]
+   ],
+   "edges": [
+    "bottom",
+    "open",
+    "top",
+    "side"
+   ],
+   "wrap": {
+    "theta": 324,
+    "y": "y_knee - 0.18",
+    "ring": 3.27,
+    "clear": 0.012
+   }
+  },
+  {
+   "id": "hem_back",
+   "name": "Hem band back",
+   "color": "petrol",
+   "shape": {
+    "kind": "trapezoid",
+    "top": "hip * 0.85",
+    "bottom": "hip * 0.85 * 1.035",
+    "h": 0.05
+   },
+   "wrap": {
+    "theta": 180,
+    "y": "y_knee - 0.18",
+    "ring": 2,
+    "clear": 0.012
+   }
+  },
+  {
+   "id": "sash_back",
+   "name": "Sash back",
+   "color": "petrol",
+   "shape": {
+    "kind": "rect",
+    "w": 0.46,
+    "h": 0.05
+   },
+   "wrap": {
+    "theta": 180,
+    "y": "y_hip + 0.15",
+    "clear": 0.05
+   }
+  },
+  {
+   "id": "sash_frontL",
+   "name": "Sash left front",
+   "color": "petrol",
+   "shape": {
+    "kind": "rect",
+    "w": 0.222,
+    "h": 0.05
+   },
+   "wrap": {
+    "theta": 52,
+    "y": "y_hip + 0.15",
+    "clear": 0.05
+   }
+  },
+  {
+   "id": "sash_frontR",
+   "name": "Sash right front",
+   "color": "petrol",
+   "shape": {
+    "kind": "rect",
+    "w": 0.222,
+    "h": 0.05
+   },
+   "wrap": {
+    "theta": 308,
+    "y": "y_hip + 0.15",
+    "clear": 0.05
+   }
+  },
+  {
+   "id": "knot",
+   "name": "Sash knot",
+   "color": "petrol",
+   "outline": [
+    [
+     0,
+     0
+    ],
+    [
+     0.04,
+     0
+    ],
+    [
+     0.08,
+     0
+    ],
+    [
+     0.08,
+     0.07
+    ],
+    [
+     0,
+     0.07
+    ]
+   ],
+   "edges": [
+    "bottomA",
+    "bottomB",
+    "right",
+    "top",
+    "left"
+   ],
+   "wrap": {
+    "theta": 0,
+    "y": "y_hip + 0.15 - 0.010000000000000002",
+    "clear": 0.065
+   }
+  },
+  {
+   "id": "tail1",
+   "name": "Sash tail",
+   "color": "petrol",
+   "shape": {
+    "kind": "rect",
+    "w": 0.05,
+    "h": 0.5
+   },
+   "wrap": {
+    "theta": 3,
+    "y": "y_hip + 0.15 - 0.010000000000000002 - 0.50",
+    "clear": 0.07
+   }
+  },
+  {
+   "id": "tail2",
+   "name": "Sash tail",
+   "color": "petrol",
+   "shape": {
+    "kind": "rect",
+    "w": 0.05,
+    "h": 0.42
+   },
+   "wrap": {
+    "theta": 357,
+    "y": "y_hip + 0.15 - 0.010000000000000002 - 0.42",
+    "clear": 0.08
+   }
+  }
+ ],
+ "seams": [
+  {
+   "a": [
+    "frontL",
+    "low0"
+   ],
+   "b": [
+    "back",
+    "lowL0"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "lowL0"
+   ],
+   "b": [
+    "back",
+    "low0"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "low1"
+   ],
+   "b": [
+    "back",
+    "lowL1"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "lowL1"
+   ],
+   "b": [
+    "back",
+    "low1"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "low2"
+   ],
+   "b": [
+    "back",
+    "lowL2"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "lowL2"
+   ],
+   "b": [
+    "back",
+    "low2"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "side0"
+   ],
+   "b": [
+    "back",
+    "sideL0"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "sideL0"
+   ],
+   "b": [
+    "back",
+    "side0"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "side1"
+   ],
+   "b": [
+    "back",
+    "sideL1"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "sideL1"
+   ],
+   "b": [
+    "back",
+    "side1"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "sh6"
+   ],
+   "b": [
+    "back",
+    "shL6"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "shL6"
+   ],
+   "b": [
+    "back",
+    "sh6"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "sh7"
+   ],
+   "b": [
+    "back",
+    "shL7"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "shL7"
+   ],
+   "b": [
+    "back",
+    "sh7"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "strapR"
+   ],
+   "b": [
+    "back",
+    "strapL"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "strapL"
+   ],
+   "b": [
+    "back",
+    "strapR"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topA0"
+   ],
+   "b": [
+    "frontL",
+    "arm2"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topB0"
+   ],
+   "b": [
+    "back",
+    "armL5"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topA0"
+   ],
+   "b": [
+    "back",
+    "arm2"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topB0"
+   ],
+   "b": [
+    "frontR",
+    "armL5"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topA1"
+   ],
+   "b": [
+    "frontL",
+    "arm3"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topB1"
+   ],
+   "b": [
+    "back",
+    "armL4"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topA1"
+   ],
+   "b": [
+    "back",
+    "arm3"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topB1"
+   ],
+   "b": [
+    "frontR",
+    "armL4"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topA2"
+   ],
+   "b": [
+    "frontL",
+    "arm4"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topB2"
+   ],
+   "b": [
+    "back",
+    "armL3"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topA2"
+   ],
+   "b": [
+    "back",
+    "arm4"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topB2"
+   ],
+   "b": [
+    "frontR",
+    "armL3"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topA3"
+   ],
+   "b": [
+    "frontL",
+    "arm5"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "topB3"
+   ],
+   "b": [
+    "back",
+    "armL2"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topA3"
+   ],
+   "b": [
+    "back",
+    "arm5"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "topB3"
+   ],
+   "b": [
+    "frontR",
+    "armL2"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "seamR"
+   ],
+   "b": [
+    "sleeveL",
+    "seamL"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "seamR"
+   ],
+   "b": [
+    "sleeveR",
+    "seamL"
+   ]
+  },
+  {
+   "a": [
+    "frontL",
+    "hem"
+   ],
+   "b": [
+    "skirtL",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "frontR",
+    "hem"
+   ],
+   "b": [
+    "skirtR",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "back",
+    "hem"
+   ],
+   "b": [
+    "skirt_back",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "skirtL",
+    "side"
+   ],
+   "b": [
+    "skirt_back",
+    "left"
+   ]
+  },
+  {
+   "a": [
+    "skirt_back",
+    "right"
+   ],
+   "b": [
+    "skirtR",
+    "side"
+   ]
+  },
+  {
+   "a": [
+    "lapelL",
+    "inner"
+   ],
+   "b": [
+    "frontL",
+    "vneck"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "lapelR",
+    "inner"
+   ],
+   "b": [
+    "frontR",
+    "vneck"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "endL"
+   ],
+   "b": [
+    "lapelL",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "collarB",
+    "endR"
+   ],
+   "b": [
+    "lapelR",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "bandL",
+    "edge"
+   ],
+   "b": [
+    "frontL",
+    "cf"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "bandR",
+    "edge"
+   ],
+   "b": [
+    "frontR",
+    "cf"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "band_skirtL",
+    "edge"
+   ],
+   "b": [
+    "skirtL",
+    "opening"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "band_skirtR",
+    "edge"
+   ],
+   "b": [
+    "skirtR",
+    "opening"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "lapelL",
+    "bottom"
+   ],
+   "b": [
+    "bandL",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "lapelR",
+    "bottom"
+   ],
+   "b": [
+    "bandR",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "bandL",
+    "bottom"
+   ],
+   "b": [
+    "band_skirtL",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "bandR",
+    "bottom"
+   ],
+   "b": [
+    "band_skirtR",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "skirtL",
+    "hem"
+   ],
+   "b": [
+    "hemL",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "skirt_back",
+    "bottom"
+   ],
+   "b": [
+    "hem_back",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "skirtR",
+    "hem"
+   ],
+   "b": [
+    "hemR",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "hemL",
+    "side"
+   ],
+   "b": [
+    "hem_back",
+    "left"
+   ]
+  },
+  {
+   "a": [
+    "hem_back",
+    "right"
+   ],
+   "b": [
+    "hemR",
+    "side"
+   ]
+  },
+  {
+   "a": [
+    "cuffL",
+    "top"
+   ],
+   "b": [
+    "sleeveL",
+    "hem"
+   ]
+  },
+  {
+   "a": [
+    "cuffR",
+    "top"
+   ],
+   "b": [
+    "sleeveR",
+    "hem"
+   ]
+  },
+  {
+   "a": [
+    "cuffL",
+    "seamR"
+   ],
+   "b": [
+    "cuffL",
+    "seamL"
+   ]
+  },
+  {
+   "a": [
+    "cuffR",
+    "seamR"
+   ],
+   "b": [
+    "cuffR",
+    "seamL"
+   ]
+  },
+  {
+   "a": [
+    "sash_frontL",
+    "right"
+   ],
+   "b": [
+    "frontL",
+    "low3"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "sash_back",
+    "left"
+   ],
+   "b": [
+    "back",
+    "lowL3"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "sash_back",
+    "right"
+   ],
+   "b": [
+    "back",
+    "low3"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "sash_frontR",
+    "left"
+   ],
+   "b": [
+    "frontR",
+    "lowL3"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "sash_frontR",
+    "right"
+   ],
+   "b": [
+    "knot",
+    "left"
+   ]
+  },
+  {
+   "a": [
+    "knot",
+    "right"
+   ],
+   "b": [
+    "sash_frontL",
+    "left"
+   ]
+  },
+  {
+   "a": [
+    "knot",
+    "bottomB"
+   ],
+   "b": [
+    "tail1",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "knot",
+    "bottomA"
+   ],
+   "b": [
+    "tail2",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "collarB",
+    "neck0"
+   ],
+   "b": [
+    "back",
+    "neck0"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck1"
+   ],
+   "b": [
+    "back",
+    "neck1"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck2"
+   ],
+   "b": [
+    "back",
+    "neck2"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck3"
+   ],
+   "b": [
+    "back",
+    "neck3"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck4"
+   ],
+   "b": [
+    "back",
+    "neck4"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck5"
+   ],
+   "b": [
+    "back",
+    "neck5"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck6"
+   ],
+   "b": [
+    "back",
+    "neck6"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck7"
+   ],
+   "b": [
+    "back",
+    "neck7"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck8"
+   ],
+   "b": [
+    "back",
+    "neck8"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck9"
+   ],
+   "b": [
+    "back",
+    "neck9"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck10"
+   ],
+   "b": [
+    "back",
+    "neck10"
+   ],
+   "reverse": false
+  },
+  {
+   "a": [
+    "collarB",
+    "neck11"
+   ],
+   "b": [
+    "back",
+    "neck11"
+   ],
+   "reverse": false
+  }
+ ]
+}

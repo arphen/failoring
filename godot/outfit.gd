@@ -3,7 +3,8 @@
 # merge() concatenates the given garments' pieces and seams into one plan for PlanLoader.build:
 #   * piece and seam ids get the garment's prefix ("g<uid>_"), so ids stay unique and the seam indices (edge numbers)
 #     are unchanged;
-#   * each piece keeps its garment's fabric ("fabric") and colour is looked up by the piece's "garment" uid;
+#   * each piece gets its garment's fabric ("fabric") unless it has its own (a recipe piece with "fabric"/"color"), and
+#     colour is looked up by the piece's "garment" uid unless it has its own "color";
 #   * layers: garments[0] is the innermost. Each piece's wrap.clear grows by LAYER_CLEAR per layer, so an outer garment
 #     starts outside the inner ones (tee under jacket: the jacket wraps 8 mm further out);
 #   * the table layout of the merged pieces puts the garments side by side (only the stage poses use it; the cutting
@@ -41,7 +42,7 @@ static func merge(garments: Array) -> Dictionary:
 			var q: Dictionary = (p as Dictionary).duplicate(true)
 			q["id"] = pre + String(p["id"])
 			q["garment"] = uid
-			q["fabric"] = String(g.get("fabric", "cotton_poplin"))
+			q["fabric"] = String(p.get("fabric", g.get("fabric", "cotton_poplin")))
 			q["table"] = {"x": float(t.get("x", 0.0)) - lo + col_x, "y": float(t.get("y", 0.0))}
 			var w: Dictionary = (p.get("wrap", {}) as Dictionary).duplicate(true)
 			w["clear"] = float(w.get("clear", DEFAULT_CLEAR)) + LAYER_CLEAR * float(layer)

@@ -10,7 +10,7 @@ const Guides = preload("res://guides.gd")
 const SEAM_COLORS := ["#3fd3c0", "#ff9d4d", "#c792ea", "#82aaff", "#f07178", "#c3e88d", "#ffcb6b", "#89ddff"]
 const FABRIC_COLORS := {"cotton_poplin": "#6f93c4", "cotton_crepe": "#b9776a", "denim_12oz": "#3d5c8c", "linen_medium": "#c2b184",
 	"wool_suiting": "#566175", "silk_charmeuse": "#a8405c", "polyester_chiffon": "#dc94ac",
-	"canvas_heavy": "#a89a76", "cotton_jersey": "#6f9a88", "lambskin_leather": "#7a4630"}
+	"canvas_heavy": "#a89a76", "cotton_jersey": "#6f9a88", "lambskin_leather": "#7a4630", "wellness_fleece": "#db5696"}
 
 var ed = null  # set by the editor: the Editor node holding pieces/seams/selection/undo
 var cam_z := 260.0
@@ -2004,7 +2004,7 @@ func _draw() -> void:
 			poly.append(pts[0])
 		var hot: bool = ed.health_hot.has(String(p["id"]))  # a garment check flagged this piece (editor.gd)
 		draw_polyline(poly, Color("#ff3b3b") if hot else (Color("#ff6b6b") if bad != null else (Color("#ff9d4d") if is_sel else Color("#6e674f"))), 4.0 if hot else (2.5 if is_sel else 1.6))
-		draw_colored_polygon(pts, Color(fcol, 0.22))
+		draw_colored_polygon(pts, Color(Color(String(p["color"])) if p.has("color") else fcol, 0.22))  # a piece in its own colour (recipe "color")
 		# holes: drawn over the fill in the table's dark colour, outlined, so the cloth reads as open there
 		for hp in g["holes"]:
 			if hp.size() < 3:

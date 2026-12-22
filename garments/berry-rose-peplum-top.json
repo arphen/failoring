@@ -1,0 +1,103 @@
+{
+  "format": "failoring-garment/1",
+  "name": "Berry & Orchid Peplum Top",
+  "category": "tops",
+  "fabric": "cotton_crepe",
+  "color": "#9B143E",
+  "notes": "Hourglass-shaping double-tier peplum top in the pink/purple/red palette: deep crimson-berry open scoop-neck bodice with soft rose-pink flutter cuffs, orchid-magenta upper peplum, and deep plum-violet lower ruffle hitting cleanly at the hip.",
+  "include": [
+    {
+      "draft": "shirt",
+      "opt": {
+        "hemY": "y_waist - 0.01",
+        "scoop": 0.13,
+        "sleeveLen": 0.13,
+        "sleeveHem": 1.0
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "id": "cuffL",
+      "name": "Left flutter ruffle (Rose)",
+      "color": "#F28BB2",
+      "shape": {
+        "kind": "trapezoid",
+        "top": 0.52,
+        "bottom": 0.62,
+        "h": 0.08
+      },
+      "wrap": {
+        "mode": "arm",
+        "side": "L",
+        "sTop": 0.19,
+        "phiSeam": -90,
+        "y": 0,
+        "clear": 0.02,
+        "loose": 0.025
+      }
+    },
+    {
+      "id": "cuffR",
+      "name": "Right flutter ruffle (Rose)",
+      "color": "#F28BB2",
+      "shape": {
+        "kind": "trapezoid",
+        "top": 0.52,
+        "bottom": 0.62,
+        "h": 0.08
+      },
+      "wrap": {
+        "mode": "arm",
+        "side": "R",
+        "sTop": 0.19,
+        "phiSeam": 90,
+        "y": 0,
+        "clear": 0.02,
+        "loose": 0.025
+      }
+    },
+    {
+      "id": "peplum1",
+      "name": "Upper peplum (Orchid Magenta)",
+      "color": "#C23B85",
+      "shape": {
+        "kind": "trapezoid",
+        "top": "waist * 0.55 * 1.42",
+        "bottom": "waist * 0.66 * 1.42",
+        "h": 0.13
+      },
+      "around": 2,
+      "wrap": {
+        "theta": 0,
+        "y": "y_waist - 0.01 - 0.13",
+        "clear": 0.022
+      }
+    },
+    {
+      "id": "peplum2",
+      "name": "Lower peplum ruffle (Deep Plum)",
+      "color": "#6B1D6E",
+      "shape": {
+        "kind": "rect",
+        "w": "waist * 0.66 * 1.42 * 1.32",
+        "h": 0.11
+      },
+      "around": 2,
+      "wrap": {
+        "theta": 0,
+        "y": "y_waist - 0.01 - 0.24",
+        "clear": 0.032
+      }
+    }
+  ],
+  "seams": [
+    {"a": ["sleeveL", "hem"], "b": ["cuffL", "top"]},
+    {"a": ["cuffL", "right"], "b": ["cuffL", "left"]},
+    {"a": ["sleeveR", "hem"], "b": ["cuffR", "top"]},
+    {"a": ["cuffR", "right"], "b": ["cuffR", "left"]},
+    {"a": ["front", "hem"], "b": ["peplum1_front", "top"]},
+    {"a": ["back", "hem"], "b": ["peplum1_back", "top"]},
+    {"a": ["peplum1", "bottom"], "b": ["peplum2", "top"]}
+  ]
+}

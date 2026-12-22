@@ -108,6 +108,25 @@
         "bending_warp_Nm": 3.0e-4, "bending_weft_Nm": 3.0e-4,
         "compression_ratio": 0.3, "friction_static": 0.6, "friction_kinetic": 0.45, "damping_1_s": 1.0
       }
+    },
+    {
+      "id": "wellness_fleece", "name": "Wellness fleece (velour knit)", "category": "knit",
+      "notes": "~250 g/m2 polyester velour fleece, 3-4 mm pile (bath robes, blankets). A knit: stretchier across (weft) than along; soft but thick, so it bends far more stiffly than jersey and falls in round folds. Starter values between cotton_jersey and wool_suiting.",
+      "params": {
+        "density_kg_m2": 0.25, "thickness_m": 0.002,
+        "tensile_warp_N_m": 800, "tensile_weft_N_m": 400, "shear_N_m_rad": 8,
+        "bending_warp_Nm": 1.5e-5, "bending_weft_Nm": 1.2e-5,
+        "compression_ratio": 0.5, "friction_static": 0.7, "friction_kinetic": 0.55, "damping_1_s": 1.0
+      },
+      "buy": {
+        "supplier": "Stoffe Werning", "line": "Wellness Fleece uni", "width_m": 1.55, "price_eur_m": 9.95, "min_m": 0.5, "step_m": 0.5,
+        "_hex": "sampled from the shop's product photos (lit half of the pixels): screen estimates until a swatch arrives",
+        "colors": {
+          "pink": {"article": "WF1010-518", "hex": "#db5696", "url": "https://www.stoffe-werning.de/wellness-fleece-uni-pink"},
+          "petrol": {"article": "WF1010-538", "hex": "#0d625f", "url": "https://www.stoffe-werning.de/wellness-fleece-uni-petrol"},
+          "tuerkis": {"article": "WF1010-530", "hex": "#1a99ba", "url": "https://www.stoffe-werning.de/wellness-fleece-uni-tuerkis"}
+        }
+      }
     }
   ]
 }

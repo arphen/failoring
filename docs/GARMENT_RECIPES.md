@@ -13,6 +13,7 @@ $EDITOR garments/my-dress.json      # write the recipe
 ./garment drape garments/my-dress.json   # quick check (coarse mesh, 20 s): seams close, nothing falls off, OK or ERROR
 ./garment shots garments/my-dress.json   # the real drape (1.5 cm mesh, GPU, ~80 s): where each piece hangs + photos
 ./garment wear garments/my-dress.json    # into the library and onto the mannequin in the running editor
+./garment order garments/my-dress.json   # what to buy: metres of each fabric colourway, article, price, link
 ```
 
 Every command prints `ERROR ...` lines that say what to change, and exits 1 when there is one. Fix, run again.
@@ -47,7 +48,14 @@ fits any body.
 
 **category**: tops, dresses, skirts, bottoms, custom. **fabric**: cotton_poplin, cotton_crepe, linen_medium,
 silk_charmeuse, polyester_chiffon (very light, floaty), cotton_jersey (knit, stretchy), wool_suiting, denim_12oz,
-canvas_heavy, lambskin_leather.
+canvas_heavy, lambskin_leather, wellness_fleece (thick velour fleece for robes and loungewear: one you can order).
+
+**color**: a colourway of the fabric you can order, or a `"#rrggbb"` hex. A fabric with a `"buy"` block in
+`materials/fabrics.json` (supplier, bolt width, price, colourways with article numbers) has named colourways:
+`wellness_fleece` is Stoffe Werning's Wellness Fleece uni in `pink`, `petrol` and `tuerkis`. The garment then shows
+in that colour, and `./garment order` lists what to buy. A piece can have its own `"fabric"` and `"color"` (a collar,
+cuffs or a belt in a contrast colourway); pieces without them take the garment's, which the editor's colour picker
+changes.
 
 ### Pieces
 
@@ -61,6 +69,7 @@ canvas_heavy, lambskin_leather.
 | `wrap.theta` | where round the body its centre starts, degrees: 0 front, 180 back, 90 and 270 the sides. With `around`, the first copy's angle. |
 | `wrap.ring` | set by `around`; for a single piece that goes all the way round, 1. |
 | `wrap.clear` | gap to the body (default 0.012). Outer layers (a frill over a skirt): 0.03. |
+| `fabric`, `color` | this piece in another fabric or colourway than the garment (contrast trim). An `include` takes them too. |
 
 ### Drafted parts: `include`
 
@@ -88,7 +97,9 @@ A piece id made with `around` (`"skirt"`) stands for all its copies: `{"a": ["sk
 sews skirt_front to frill_front and skirt_back to frill_back (both need the same `around`). To sew one copy, use its
 own id (`skirt_front`).
 
-`reverse` defaults to true, which is right for two pieces side by side or one above the other. Leave it out.
+`reverse` defaults to true, which is right for two pieces side by side or one above the other. Leave it out, except
+for a piece laid over another one and sewn along the same edge running the same way (a lapel on a front edge):
+`"reverse": false`.
 
 **Gathers and frills**: sew a long edge to a short one; the longer side gathers. 1.3x to 2.5x looks like a ruffle;
 over 3.5x is an ERROR. Every edge can be sewn once; leave hems and necklines open.
@@ -126,6 +137,19 @@ OK drapes
 
 Then `./garment shots`: it prints the same `PIECE ... hangs` lines from the fine drape and the photos. **Look at the
 sheet**: the numbers cannot tell you whether it looks like the garment asked for.
+
+## Reading `order`
+
+```
+FABRIC wellness_fleece pink: 8 pieces, need 2.22 m of 155 cm wide -> order 3 m
+  pieces: frontL 26x36, ... skirt_back 86x76
+  BUY Stoffe Werning Wellness Fleece uni pink, article WF1010-518, 3 m x 9.95 EUR/m = 29.85 EUR  https://...
+```
+
+The pieces of each colourway are laid out on the bolt (bounding box plus 1.5 cm seam allowance, grain along the
+length, all one way up for the pile) and the length is rounded up to what the shop sells. Bounding boxes waste the
+corners of trapezoids, so `need` is an upper bound. Shop data and the colourways' hex values live in
+`materials/fabrics.json` (copy it to `godot/materials/fabrics.json`, which the editor reads).
 
 Gathers: a piece sewn by its top edge to a shorter edge starts already gathered (`check` says `starts gathered 1.6x`),
 folded onto the ring of the shorter edge, so the gathers hang as folds. Nothing to set.

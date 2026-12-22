@@ -6,6 +6,7 @@
 #   ./garment export ID [--body B]            a library garment as a plan (JSON on stdout), to start from
 #   ./garment check FILE [--body B]           expand the recipe: pieces, edges (name, length), seams (gather ratio)
 #   ./garment drape FILE [--body B] [--walk]  simulate it on the body and say whether it hangs right
+#   ./garment order FILE [--body B]           what to buy: metres of each fabric colourway, article, price, link
 #   ./garment install FILE                    put it in the editor's library (a running editor reloads it)
 #   ./garment wear FILE                       install and put it on the mannequin in the running editor
 # B: mine (the measurements CSV, the default when there is one) or a preset (average, petite, tall, curvy, plus, athletic).
@@ -28,6 +29,8 @@ const SEAM_STIFFNESS := 20000.0
 const RAMP := 20
 const DRAPE_FRAMES := 120
 const WALK_FRAMES := 96
+const ALLOWANCE := 0.015      # m of seam allowance round every piece (order)
+const BOLT_DEFAULT := 1.50    # m, the bolt width assumed for a fabric without "buy" (order)
 
 var args := PackedStringArray()
 var errors := 0
@@ -51,6 +54,8 @@ func _ready() -> void:
 			_cmd_check()
 		"drape":
 			_cmd_drape()
+		"order":
+			_cmd_order()
 		"install", "wear":
 			_cmd_install(cmd == "wear")
 		_:
@@ -167,6 +172,99 @@ func _cmd_check() -> void:
 	errors += (l["res"]["errors"] as Array).size()
 	if errors == 0:
 		print("OK expands cleanly; next: ./garment drape %s" % _pos(1))
+
+
+# What to buy. The pieces of each fabric colourway are laid out on the bolt in shelves: each piece's bounding box plus
+# seam allowance, grain along the length, all the same way up (a pile has a direction), tallest first. The length is
+# rounded up to what the shop sells (materials/fabrics.json "buy"). Bounding boxes waste the corners of trapezoids,
+# so the metres are an upper bound: a layout by hand nests tighter.
+func _cmd_order() -> void:
+	var b := _body()
+	var l := _load(_pos(1), b)
+	if l.is_empty():
+		return
+	var res: Dictionary = l["res"]
+	for w in res["warnings"]:
+		print("WARNING " + str(w))
+	for e in res["errors"]:
+		_err(e)
+	if errors > 0:
+		return
+	var plan: Dictionary = res["plan"]
+	print("BODY " + b["name"])
+	print("ORDER %s (pieces with %.1f cm seam allowance, grain along the length, one way up)" % [plan["name"], ALLOWANCE * 100.0])
+	var groups := {}   # "fabric/colourway" -> {fabric, way, hex, items: [[id, w, h]]}
+	var keys := []
+	for p in plan["pieces"]:
+		var fab := String(p.get("fabric", plan["fabric"]))
+		var hex := String(p.get("color", plan["color"]))
+		var way := String(p.get("colorway", ""))
+		var k := "%s/%s" % [fab, way if way != "" else hex]
+		if not groups.has(k):
+			groups[k] = {"fabric": fab, "way": way, "hex": hex, "items": []}
+			keys.append(k)
+		var bb := Table.bbox_of(_along_grain(p))
+		(groups[k]["items"] as Array).append([String(p["id"]), float(bb[2]) - float(bb[0]) + 2.0 * ALLOWANCE,
+			float(bb[3]) - float(bb[1]) + 2.0 * ALLOWANCE])
+	var total := 0.0
+	for k in keys:
+		var g: Dictionary = groups[k]
+		var buy := Recipe.buy_of(String(g["fabric"]))
+		var width := float(buy.get("width_m", BOLT_DEFAULT))
+		var prev_errors := errors
+		var need := _shelf_length(g["items"], width)
+		if errors > prev_errors:
+			continue
+		var step := maxf(float(buy.get("step_m", 0.1)), 0.01)
+		var qty := maxf(float(buy.get("min_m", 0.0)), ceilf(need / step - 1e-6) * step)
+		var way: Dictionary = (buy.get("colors", {}) as Dictionary).get(String(g["way"]), {})
+		print("FABRIC %s %s: %d pieces, need %.2f m of %d cm wide -> order %s m" % [g["fabric"], g["way"] if String(g["way"]) != "" else g["hex"],
+			(g["items"] as Array).size(), need, int(round(width * 100.0)), str(snappedf(qty, 0.01))])
+		print("  pieces: " + ", ".join(PackedStringArray((g["items"] as Array).map(func(it: Array) -> String: return "%s %.0fx%.0f" % [it[0], it[1] * 100.0, it[2] * 100.0]))))
+		if buy.is_empty():
+			print("  no supplier for %s (materials/fabrics.json has no \"buy\"): %d cm bolt assumed" % [g["fabric"], int(BOLT_DEFAULT * 100.0)])
+			continue
+		if way.is_empty():
+			print("  colour %s is not one of the shop's colourways (%s): pick one with \"color\"" % [g["hex"], ", ".join(PackedStringArray((buy.get("colors", {}) as Dictionary).keys()))])
+			continue
+		var cost := qty * float(buy["price_eur_m"])
+		total += cost
+		print("  BUY %s %s %s, article %s, %s m x %.2f EUR/m = %.2f EUR  %s" % [buy["supplier"], buy["line"], g["way"], way["article"],
+			str(snappedf(qty, 0.01)), float(buy["price_eur_m"]), cost, way["url"]])
+	if errors == 0:
+		print("TOTAL %.2f EUR fabric (plus shipping); the metres are an upper bound from bounding boxes" % total)
+
+
+# The piece outline turned so its grain runs along y (the bolt's length).
+static func _along_grain(p: Dictionary) -> Array:
+	var a := PI * 0.5 - float(p.get("grain", PI * 0.5))
+	var out := []
+	for q in p["outline"]:
+		out.append([float(q[0]) * cos(a) - float(q[1]) * sin(a), float(q[0]) * sin(a) + float(q[1]) * cos(a)])
+	return out
+
+
+# Length of bolt (m) a shelf layout of the boxes [[id, w, h]] needs on this width: tallest first, each into the first
+# shelf with room, a new shelf when none has. A box wider than the bolt gets a shelf of its own (and an ERROR).
+func _shelf_length(items: Array, width: float) -> float:
+	var order := items.duplicate()
+	order.sort_custom(func(x: Array, y: Array) -> bool: return float(x[2]) > float(y[2]))
+	var shelves := []   # [used width, height]
+	for it in order:
+		if float(it[1]) > width:
+			_err("piece %s is %.0f cm wide with allowance, wider than the %.0f cm bolt: split it or add a seam" % [it[0], float(it[1]) * 100.0, width * 100.0])
+		var placed := false
+		for s in shelves:
+			if float(s[0]) + float(it[1]) <= width:
+				s[0] = float(s[0]) + float(it[1])
+				placed = true
+				break
+		if not placed:
+			shelves.append([float(it[1]), float(it[2])])
+	var length := 0.0
+	for s in shelves:
+		length += float(s[1])
+	return length
 
 
 static func _v3(p: PackedFloat32Array) -> PackedVector3Array:

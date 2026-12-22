@@ -1,0 +1,1544 @@
+{
+ "format": "failoring-garment/1",
+ "name": "Trans Pride Diagonal Couture",
+ "category": "dresses",
+ "fabric": "cotton_crepe",
+ "color": "#5BCEFA",
+ "notes": "Ambitious diagonal color-blocked trans-flag couture dress: 5 continuous diagonal stripes (baby blue, pastel pink, crisp white, pastel pink, baby blue) wrapping 360 degrees seamlessly across bodice, side seams, and a generously flared asymmetric high-low skater skirt (mid-calf to above-knee for effortless walking), finished with color-blocked flutter cap sleeves and crisp white ruffled cuffs.",
+ "pieces": [
+  {
+   "id": "bf_0_blue_top",
+   "name": "Bodice front blue_top",
+   "color": "#5BCEFA",
+   "outline": [
+    [
+     0.21523,
+     0.18212
+    ],
+    [
+     0.21189,
+     0.20278
+    ],
+    [
+     0.20346,
+     0.25028
+    ],
+    [
+     0.18582,
+     0.27528
+    ],
+    [
+     0.12204,
+     0.30028
+    ],
+    [
+     0.09004,
+     0.30028
+    ],
+    [
+     0.08878,
+     0.28195
+    ],
+    [
+     0.08489,
+     0.26362
+    ],
+    [
+     0.07798,
+     0.24528
+    ],
+    [
+     0.06711,
+     0.22695
+    ],
+    [
+     0.04977,
+     0.20862
+    ],
+    [
+     0,
+     0.19028
+    ],
+    [
+     -0.04977,
+     0.20862
+    ],
+    [
+     -0.06711,
+     0.22695
+    ],
+    [
+     -0.07798,
+     0.24528
+    ],
+    [
+     -0.08489,
+     0.26362
+    ],
+    [
+     -0.08878,
+     0.28195
+    ],
+    [
+     -0.09004,
+     0.30028
+    ],
+    [
+     -0.12204,
+     0.30028
+    ],
+    [
+     -0.18582,
+     0.27528
+    ],
+    [
+     -0.20346,
+     0.25028
+    ],
+    [
+     -0.21189,
+     0.20278
+    ],
+    [
+     -0.21956,
+     0.15528
+    ],
+    [
+     -0.23434,
+     0.10778
+    ],
+    [
+     -0.22527,
+     0.06028
+    ],
+    [
+     -0.21937,
+     0.00736
+    ],
+    [
+     -0.2184,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_orig_seam_18",
+    "e1_orig_seam_19",
+    "e2_orig_seam_12",
+    "e3_orig_seam_14",
+    "e4_strap_L",
+    "e5_front_open_14",
+    "e6_front_open_15",
+    "e7_front_open_16",
+    "e8_front_open_17",
+    "e9_front_open_18",
+    "e10_front_open_19",
+    "e11_front_open_20",
+    "e12_front_open_21",
+    "e13_front_open_22",
+    "e14_front_open_23",
+    "e15_front_open_24",
+    "e16_front_open_25",
+    "e17_strap_R",
+    "e18_orig_seam_15",
+    "e19_orig_seam_13",
+    "e20_orig_seam_29",
+    "e21_orig_seam_30",
+    "e22_orig_seam_31",
+    "e23_orig_seam_32",
+    "e24_orig_seam_11",
+    "e25_orig_seam_9",
+    "e26_diag_f_bod_0"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": 1.12827,
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "bb_0_blue_top",
+   "name": "Bodice back blue_top",
+   "color": "#5BCEFA",
+   "outline": [
+    [
+     0.22111,
+     0.0
+    ],
+    [
+     0.2216,
+     0.0085
+    ],
+    [
+     0.23103,
+     0.06142
+    ],
+    [
+     0.23378,
+     0.10892
+    ],
+    [
+     0.21964,
+     0.15642
+    ],
+    [
+     0.24553,
+     0.20392
+    ],
+    [
+     0.22789,
+     0.25142
+    ],
+    [
+     0.20205,
+     0.27642
+    ],
+    [
+     0.13111,
+     0.30142
+    ],
+    [
+     0.09911,
+     0.30142
+    ],
+    [
+     0.09772,
+     0.29642
+    ],
+    [
+     0.09344,
+     0.29142
+    ],
+    [
+     0.08583,
+     0.28642
+    ],
+    [
+     0.07387,
+     0.28142
+    ],
+    [
+     0.05479,
+     0.27642
+    ],
+    [
+     0,
+     0.27142
+    ],
+    [
+     -0.05479,
+     0.27642
+    ],
+    [
+     -0.07387,
+     0.28142
+    ],
+    [
+     -0.08583,
+     0.28642
+    ],
+    [
+     -0.09344,
+     0.29142
+    ],
+    [
+     -0.09772,
+     0.29642
+    ],
+    [
+     -0.09911,
+     0.30142
+    ],
+    [
+     -0.13111,
+     0.30142
+    ],
+    [
+     -0.20205,
+     0.27642
+    ],
+    [
+     -0.22789,
+     0.25142
+    ],
+    [
+     -0.24553,
+     0.20392
+    ],
+    [
+     -0.23992,
+     0.19363
+    ]
+   ],
+   "edges": [
+    "e0_orig_seam_9",
+    "e1_orig_seam_11",
+    "e2_orig_seam_25",
+    "e3_orig_seam_26",
+    "e4_orig_seam_27",
+    "e5_orig_seam_28",
+    "e6_orig_seam_13",
+    "e7_orig_seam_15",
+    "e8_strap_R",
+    "e9_back_open_14",
+    "e10_back_open_15",
+    "e11_back_open_16",
+    "e12_back_open_17",
+    "e13_back_open_18",
+    "e14_back_open_19",
+    "e15_back_open_20",
+    "e16_back_open_21",
+    "e17_back_open_22",
+    "e18_back_open_23",
+    "e19_back_open_24",
+    "e20_back_open_25",
+    "e21_strap_L",
+    "e22_orig_seam_14",
+    "e23_orig_seam_12",
+    "e24_orig_seam_20",
+    "e25_orig_seam_21",
+    "e26_diag_b_bod_0"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 180,
+    "y": 1.12714,
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "bf_1_pink_up",
+   "name": "Bodice front pink_up",
+   "color": "#F5A9B8",
+   "outline": [
+    [
+     0.22072,
+     0.0477
+    ],
+    [
+     0.22527,
+     0.08856
+    ],
+    [
+     0.23434,
+     0.13606
+    ],
+    [
+     0.21956,
+     0.18356
+    ],
+    [
+     0.21523,
+     0.21039
+    ],
+    [
+     -0.2184,
+     0.02827
+    ],
+    [
+     -0.21469,
+     0.0
+    ],
+    [
+     0.10714,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_orig_seam_10",
+    "e1_orig_seam_16",
+    "e2_orig_seam_17",
+    "e3_orig_seam_18",
+    "e4_diag_f_bod_0",
+    "e5_orig_seam_9",
+    "e6_waist_front",
+    "e7_diag_f_bod_1"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": 1.1,
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "bb_1_pink_up",
+   "name": "Bodice back pink_up",
+   "color": "#F5A9B8",
+   "outline": [
+    [
+     0.21951,
+     0.0
+    ],
+    [
+     0.22111,
+     0.02714
+    ],
+    [
+     -0.23992,
+     0.22077
+    ],
+    [
+     -0.21964,
+     0.18356
+    ],
+    [
+     -0.23378,
+     0.13606
+    ],
+    [
+     -0.23103,
+     0.08856
+    ],
+    [
+     -0.224,
+     0.04908
+    ],
+    [
+     -0.10714,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_orig_seam_9",
+    "e1_diag_b_bod_0",
+    "e2_orig_seam_21",
+    "e3_orig_seam_22",
+    "e4_orig_seam_23",
+    "e5_orig_seam_10",
+    "e6_diag_b_bod_1",
+    "e7_waist_back"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 180,
+    "y": 1.1,
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "sf_1_pink_up",
+   "name": "Skirt front pink_up",
+   "color": "#F5A9B8",
+   "outline": [
+    [
+     0.20588,
+     0.17294
+    ],
+    [
+     -0.11595,
+     0.17294
+    ],
+    [
+     -0.20588,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_waist_front",
+    "e1_side_R",
+    "e2_diag_f_skt_1"
+   ],
+   "wrap": {
+    "theta": 341.36,
+    "y": 0.92706,
+    "ring": 2.522,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "sb_1_pink_up",
+   "name": "Skirt back pink_up",
+   "color": "#F5A9B8",
+   "outline": [
+    [
+     0.20897,
+     0.0
+    ],
+    [
+     0.11769,
+     0.17553
+    ],
+    [
+     -0.20897,
+     0.17553
+    ]
+   ],
+   "edges": [
+    "e0_side_R",
+    "e1_waist_back",
+    "e2_diag_b_skt_1"
+   ],
+   "wrap": {
+    "theta": 199.07,
+    "y": 0.92447,
+    "ring": 2.538,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "bf_2_white_mid",
+   "name": "Bodice front white_mid",
+   "color": "#F8FAFC",
+   "outline": [
+    [
+     0.21469,
+     0.0
+    ],
+    [
+     0.21937,
+     0.03563
+    ],
+    [
+     0.22072,
+     0.0477
+    ],
+    [
+     0.10714,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_orig_seam_8",
+    "e1_orig_seam_10",
+    "e2_diag_f_bod_1",
+    "e3_waist_front"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 0,
+    "y": 1.1,
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "bb_2_white_mid",
+   "name": "Bodice back white_mid",
+   "color": "#F8FAFC",
+   "outline": [
+    [
+     -0.224,
+     0.04908
+    ],
+    [
+     -0.2216,
+     0.03563
+    ],
+    [
+     -0.21951,
+     0.0
+    ],
+    [
+     -0.10714,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_orig_seam_10",
+    "e1_orig_seam_8",
+    "e2_waist_back",
+    "e3_diag_b_bod_1"
+   ],
+   "wrap": {
+    "mode": "arc",
+    "theta": 180,
+    "y": 1.1,
+    "clear": 0.02
+   }
+  },
+  {
+   "id": "sf_2_white_mid",
+   "name": "Skirt front white_mid",
+   "color": "#F8FAFC",
+   "outline": [
+    [
+     0.34011,
+     0.28569
+    ],
+    [
+     0.28897,
+     0.38404
+    ],
+    [
+     0.18142,
+     0.38404
+    ],
+    [
+     -0.23033,
+     0.21111
+    ],
+    [
+     -0.34011,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_side_L",
+    "e1_waist_front",
+    "e2_diag_f_skt_1",
+    "e3_side_R",
+    "e4_diag_f_skt_2"
+   ],
+   "wrap": {
+    "theta": 0,
+    "y": 0.71596,
+    "ring": 2.0,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "sb_2_white_mid",
+   "name": "Skirt back white_mid",
+   "color": "#F8FAFC",
+   "outline": [
+    [
+     0.34518,
+     0.0
+    ],
+    [
+     0.2354,
+     0.21111
+    ],
+    [
+     -0.18253,
+     0.38664
+    ],
+    [
+     -0.2949,
+     0.38664
+    ],
+    [
+     -0.34518,
+     0.28995
+    ]
+   ],
+   "edges": [
+    "e0_side_R",
+    "e1_diag_b_skt_1",
+    "e2_waist_back",
+    "e3_side_L",
+    "e4_diag_b_skt_2"
+   ],
+   "wrap": {
+    "theta": 180,
+    "y": 0.71336,
+    "ring": 2.0,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "sf_3_pink_low",
+   "name": "Skirt front pink_low",
+   "color": "#F5A9B8",
+   "outline": [
+    [
+     0.43021,
+     0.36137
+    ],
+    [
+     0.35979,
+     0.4968
+    ],
+    [
+     -0.32043,
+     0.21111
+    ],
+    [
+     -0.43021,
+     0.0
+    ]
+   ],
+   "edges": [
+    "e0_side_L",
+    "e1_diag_f_skt_2",
+    "e2_side_R",
+    "e3_diag_f_skt_3"
+   ],
+   "wrap": {
+    "theta": 0,
+    "y": 0.50485,
+    "ring": 2.0,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "sb_3_pink_low",
+   "name": "Skirt back pink_low",
+   "color": "#F5A9B8",
+   "outline": [
+    [
+     0.43528,
+     0.0
+    ],
+    [
+     0.3255,
+     0.21111
+    ],
+    [
+     -0.36486,
+     0.50106
+    ],
+    [
+     -0.43528,
+     0.36563
+    ]
+   ],
+   "edges": [
+    "e0_side_R",
+    "e1_diag_b_skt_2",
+    "e2_side_L",
+    "e3_diag_b_skt_3"
+   ],
+   "wrap": {
+    "theta": 180,
+    "y": 0.50226,
+    "ring": 2.0,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "sf_4_blue_bot",
+   "name": "Skirt front blue_bot",
+   "color": "#5BCEFA",
+   "outline": [
+    [
+     -0.5203,
+     0.0
+    ],
+    [
+     0.5203,
+     0.43706
+    ],
+    [
+     0.44988,
+     0.57248
+    ],
+    [
+     -0.41053,
+     0.21111
+    ]
+   ],
+   "edges": [
+    "e0_open_hem_front",
+    "e1_side_L",
+    "e2_diag_f_skt_3",
+    "e3_side_R"
+   ],
+   "wrap": {
+    "theta": 0,
+    "y": 0.29375,
+    "ring": 2.0,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "sb_4_blue_bot",
+   "name": "Skirt back blue_bot",
+   "color": "#5BCEFA",
+   "outline": [
+    [
+     -0.52537,
+     0.44131
+    ],
+    [
+     0.52537,
+     0.0
+    ],
+    [
+     0.4156,
+     0.21111
+    ],
+    [
+     -0.45495,
+     0.57674
+    ]
+   ],
+   "edges": [
+    "e0_open_hem_back",
+    "e1_side_R",
+    "e2_diag_b_skt_3",
+    "e3_side_L"
+   ],
+   "wrap": {
+    "theta": 180,
+    "y": 0.29115,
+    "ring": 2.0,
+    "clear": 0.024
+   }
+  },
+  {
+   "id": "sleeveR",
+   "name": "Right flutter sleeve (Blue)",
+   "color": "#5BCEFA",
+   "outline": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.44,
+     0.0
+    ],
+    [
+     0.39637,
+     0.11
+    ],
+    [
+     0.34801,
+     0.11
+    ],
+    [
+     0.29827,
+     0.11
+    ],
+    [
+     0.25015,
+     0.11
+    ],
+    [
+     0.20191,
+     0.11
+    ],
+    [
+     0.15124,
+     0.11
+    ],
+    [
+     0.09714,
+     0.11
+    ],
+    [
+     0.04758,
+     0.11
+    ],
+    [
+     0,
+     0.11
+    ]
+   ],
+   "edges": [
+    "e0",
+    "e1",
+    "e2",
+    "e3",
+    "e4",
+    "e5",
+    "e6",
+    "e7",
+    "e8",
+    "e9",
+    "e10"
+   ],
+   "wrap": {
+    "mode": "arm",
+    "side": "R",
+    "sTop": 0.06,
+    "phiSeam": 90,
+    "y": 0,
+    "clear": 0.02,
+    "loose": 0.025
+   }
+  },
+  {
+   "id": "cuffR",
+   "name": "Right flutter cuff (White)",
+   "color": "#F8FAFC",
+   "shape": {
+    "kind": "trapezoid",
+    "top": 0.56,
+    "bottom": 0.66,
+    "h": 0.07
+   },
+   "wrap": {
+    "mode": "arm",
+    "side": "R",
+    "sTop": 0.17,
+    "phiSeam": 90,
+    "y": 0,
+    "clear": 0.022,
+    "loose": 0.03
+   }
+  },
+  {
+   "id": "sleeveL",
+   "name": "Left flutter sleeve (Pink)",
+   "color": "#F5A9B8",
+   "outline": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.44,
+     0.0
+    ],
+    [
+     0.39637,
+     0.11
+    ],
+    [
+     0.34879,
+     0.11
+    ],
+    [
+     0.29923,
+     0.11
+    ],
+    [
+     0.24513,
+     0.11
+    ],
+    [
+     0.19446,
+     0.11
+    ],
+    [
+     0.14622,
+     0.11
+    ],
+    [
+     0.0981,
+     0.11
+    ],
+    [
+     0.04836,
+     0.11
+    ],
+    [
+     0,
+     0.11
+    ]
+   ],
+   "edges": [
+    "e0",
+    "e1",
+    "e2",
+    "e3",
+    "e4",
+    "e5",
+    "e6",
+    "e7",
+    "e8",
+    "e9",
+    "e10"
+   ],
+   "wrap": {
+    "mode": "arm",
+    "side": "L",
+    "sTop": 0.06,
+    "phiSeam": -90,
+    "y": 0,
+    "clear": 0.02,
+    "loose": 0.025
+   }
+  },
+  {
+   "id": "cuffL",
+   "name": "Left flutter cuff (White)",
+   "color": "#F8FAFC",
+   "shape": {
+    "kind": "trapezoid",
+    "top": 0.56,
+    "bottom": 0.66,
+    "h": 0.07
+   },
+   "wrap": {
+    "mode": "arm",
+    "side": "L",
+    "sTop": 0.17,
+    "phiSeam": -90,
+    "y": 0,
+    "clear": 0.022,
+    "loose": 0.03
+   }
+  }
+ ],
+ "seams": [
+  {
+   "a": [
+    "sleeveL",
+    "e1"
+   ],
+   "b": [
+    "sleeveL",
+    "e10"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e1"
+   ],
+   "b": [
+    "sleeveR",
+    "e10"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "e0"
+   ],
+   "b": [
+    "cuffL",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "cuffL",
+    "right"
+   ],
+   "b": [
+    "cuffL",
+    "left"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e0"
+   ],
+   "b": [
+    "cuffR",
+    "top"
+   ]
+  },
+  {
+   "a": [
+    "cuffR",
+    "right"
+   ],
+   "b": [
+    "cuffR",
+    "left"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    {
+     "edge": "e7",
+     "from": 0.0,
+     "to": 0.435
+    }
+   ],
+   "b": [
+    "bf_0_blue_top",
+    "e0_orig_seam_18"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    {
+     "edge": "e7",
+     "from": 0.435,
+     "to": 1.0
+    }
+   ],
+   "b": [
+    "bf_1_pink_up",
+    "e3_orig_seam_18"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "e6"
+   ],
+   "b": [
+    "bf_0_blue_top",
+    "e1_orig_seam_19"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e2_orig_seam_12"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e23_orig_seam_12"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e3_orig_seam_14"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e22_orig_seam_14"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e4_strap_L"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e21_strap_L"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e17_strap_R"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e8_strap_R"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e18_orig_seam_15"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e7_orig_seam_15"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e19_orig_seam_13"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e6_orig_seam_13"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e5"
+   ],
+   "b": [
+    "bf_0_blue_top",
+    "e20_orig_seam_29"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e4"
+   ],
+   "b": [
+    "bf_0_blue_top",
+    "e21_orig_seam_30"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e3"
+   ],
+   "b": [
+    "bf_0_blue_top",
+    "e22_orig_seam_31"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e2"
+   ],
+   "b": [
+    "bf_0_blue_top",
+    "e23_orig_seam_32"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e24_orig_seam_11"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e1_orig_seam_11"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e25_orig_seam_9"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e0_orig_seam_9"
+   ]
+  },
+  {
+   "a": [
+    "bf_1_pink_up",
+    "e5_orig_seam_9"
+   ],
+   "b": [
+    "bb_1_pink_up",
+    "e0_orig_seam_9"
+   ]
+  },
+  {
+   "a": [
+    "bf_0_blue_top",
+    "e26_diag_f_bod_0"
+   ],
+   "b": [
+    "bf_1_pink_up",
+    "e4_diag_f_bod_0"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e9"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e2_orig_seam_25"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e8"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e3_orig_seam_26"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e7"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e4_orig_seam_27"
+   ]
+  },
+  {
+   "a": [
+    "sleeveR",
+    "e6"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e5_orig_seam_28"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "e5"
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e24_orig_seam_20"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    {
+     "edge": "e4",
+     "from": 0.0,
+     "to": 0.7834
+    }
+   ],
+   "b": [
+    "bb_1_pink_up",
+    "e2_orig_seam_21"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    {
+     "edge": "e4",
+     "from": 0.7834,
+     "to": 1.0
+    }
+   ],
+   "b": [
+    "bb_0_blue_top",
+    "e25_orig_seam_21"
+   ]
+  },
+  {
+   "a": [
+    "bb_0_blue_top",
+    "e26_diag_b_bod_0"
+   ],
+   "b": [
+    "bb_1_pink_up",
+    "e1_diag_b_bod_0"
+   ]
+  },
+  {
+   "a": [
+    "bf_1_pink_up",
+    "e0_orig_seam_10"
+   ],
+   "b": [
+    "bb_1_pink_up",
+    "e5_orig_seam_10"
+   ]
+  },
+  {
+   "a": [
+    "bf_2_white_mid",
+    "e1_orig_seam_10"
+   ],
+   "b": [
+    "bb_2_white_mid",
+    "e0_orig_seam_10"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "e9"
+   ],
+   "b": [
+    "bf_1_pink_up",
+    "e1_orig_seam_16"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "e8"
+   ],
+   "b": [
+    "bf_1_pink_up",
+    "e2_orig_seam_17"
+   ]
+  },
+  {
+   "a": [
+    "bf_1_pink_up",
+    "e6_waist_front"
+   ],
+   "b": [
+    "sf_1_pink_up",
+    "e0_waist_front"
+   ]
+  },
+  {
+   "a": [
+    "bf_2_white_mid",
+    "e3_waist_front"
+   ],
+   "b": [
+    "sf_2_white_mid",
+    "e1_waist_front"
+   ]
+  },
+  {
+   "a": [
+    "bf_1_pink_up",
+    "e7_diag_f_bod_1"
+   ],
+   "b": [
+    "bf_2_white_mid",
+    "e2_diag_f_bod_1"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "e3"
+   ],
+   "b": [
+    "bb_1_pink_up",
+    "e3_orig_seam_22"
+   ]
+  },
+  {
+   "a": [
+    "sleeveL",
+    "e2"
+   ],
+   "b": [
+    "bb_1_pink_up",
+    "e4_orig_seam_23"
+   ]
+  },
+  {
+   "a": [
+    "bb_1_pink_up",
+    "e6_diag_b_bod_1"
+   ],
+   "b": [
+    "bb_2_white_mid",
+    "e3_diag_b_bod_1"
+   ]
+  },
+  {
+   "a": [
+    "bb_1_pink_up",
+    "e7_waist_back"
+   ],
+   "b": [
+    "sb_1_pink_up",
+    "e1_waist_back"
+   ]
+  },
+  {
+   "a": [
+    "bb_2_white_mid",
+    "e2_waist_back"
+   ],
+   "b": [
+    "sb_2_white_mid",
+    "e2_waist_back"
+   ]
+  },
+  {
+   "a": [
+    "sf_1_pink_up",
+    "e1_side_R"
+   ],
+   "b": [
+    "sb_1_pink_up",
+    "e0_side_R"
+   ]
+  },
+  {
+   "a": [
+    "sf_2_white_mid",
+    "e3_side_R"
+   ],
+   "b": [
+    "sb_2_white_mid",
+    "e0_side_R"
+   ]
+  },
+  {
+   "a": [
+    "sf_3_pink_low",
+    "e2_side_R"
+   ],
+   "b": [
+    "sb_3_pink_low",
+    "e0_side_R"
+   ]
+  },
+  {
+   "a": [
+    "sf_4_blue_bot",
+    "e3_side_R"
+   ],
+   "b": [
+    "sb_4_blue_bot",
+    "e1_side_R"
+   ]
+  },
+  {
+   "a": [
+    "sf_1_pink_up",
+    "e2_diag_f_skt_1"
+   ],
+   "b": [
+    "sf_2_white_mid",
+    "e2_diag_f_skt_1"
+   ]
+  },
+  {
+   "a": [
+    "sb_1_pink_up",
+    "e2_diag_b_skt_1"
+   ],
+   "b": [
+    "sb_2_white_mid",
+    "e1_diag_b_skt_1"
+   ]
+  },
+  {
+   "a": [
+    "bf_2_white_mid",
+    "e0_orig_seam_8"
+   ],
+   "b": [
+    "bb_2_white_mid",
+    "e1_orig_seam_8"
+   ]
+  },
+  {
+   "a": [
+    "sf_2_white_mid",
+    "e0_side_L"
+   ],
+   "b": [
+    "sb_2_white_mid",
+    "e3_side_L"
+   ]
+  },
+  {
+   "a": [
+    "sf_3_pink_low",
+    "e0_side_L"
+   ],
+   "b": [
+    "sb_3_pink_low",
+    "e2_side_L"
+   ]
+  },
+  {
+   "a": [
+    "sf_4_blue_bot",
+    "e1_side_L"
+   ],
+   "b": [
+    "sb_4_blue_bot",
+    "e3_side_L"
+   ]
+  },
+  {
+   "a": [
+    "sf_2_white_mid",
+    "e4_diag_f_skt_2"
+   ],
+   "b": [
+    "sf_3_pink_low",
+    "e1_diag_f_skt_2"
+   ]
+  },
+  {
+   "a": [
+    "sb_2_white_mid",
+    "e4_diag_b_skt_2"
+   ],
+   "b": [
+    "sb_3_pink_low",
+    "e1_diag_b_skt_2"
+   ]
+  },
+  {
+   "a": [
+    "sf_3_pink_low",
+    "e3_diag_f_skt_3"
+   ],
+   "b": [
+    "sf_4_blue_bot",
+    "e2_diag_f_skt_3"
+   ]
+  },
+  {
+   "a": [
+    "sb_3_pink_low",
+    "e3_diag_b_skt_3"
+   ],
+   "b": [
+    "sb_4_blue_bot",
+    "e2_diag_b_skt_3"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,74 @@
+{
+  "format": "failoring-garment/1",
+  "name": "Crimson & Violet 6-Gore Swirl Skirt",
+  "category": "skirts",
+  "fabric": "linen_medium",
+  "color": "#5E2785",
+  "notes": "High-waisted sculptural 6-gore A-line midi skirt in a swirling pink/red/purple gradient: smooth deep velvet plum fitted waistband holding six color-blocked flared panels (crimson, raspberry, orchid, royal violet, magenta, blush rose). Waist to hem 72 cm.",
+  "pieces": [
+    {
+      "id": "wb",
+      "name": "Fitted waistband (Deep Plum)",
+      "color": "#4A154B",
+      "shape": {"kind": "trapezoid", "top": "waist * 0.515", "bottom": "waist * 0.535", "h": 0.06},
+      "around": 2,
+      "wrap": {"theta": 0, "y": "y_waist - 0.06", "clear": 0.012}
+    },
+    {
+      "id": "gore1",
+      "name": "Gore 1 (Crimson Ruby)",
+      "color": "#B81D46",
+      "shape": {"kind": "trapezoid", "top": "waist / 6 * 1.07", "bottom": "hip * 0.34", "h": 0.66},
+      "wrap": {"theta": 0, "y": "y_waist - 0.72", "ring": 6, "clear": 0.016}
+    },
+    {
+      "id": "gore2",
+      "name": "Gore 2 (Raspberry Rose)",
+      "color": "#D94379",
+      "shape": {"kind": "trapezoid", "top": "waist / 6 * 1.07", "bottom": "hip * 0.34", "h": 0.66},
+      "wrap": {"theta": 60, "y": "y_waist - 0.72", "ring": 6, "clear": 0.016}
+    },
+    {
+      "id": "gore3",
+      "name": "Gore 3 (Orchid Purple)",
+      "color": "#9B3D9E",
+      "shape": {"kind": "trapezoid", "top": "waist / 6 * 1.07", "bottom": "hip * 0.34", "h": 0.66},
+      "wrap": {"theta": 120, "y": "y_waist - 0.72", "ring": 6, "clear": 0.016}
+    },
+    {
+      "id": "gore4",
+      "name": "Gore 4 (Royal Violet)",
+      "color": "#5E2785",
+      "shape": {"kind": "trapezoid", "top": "waist / 6 * 1.07", "bottom": "hip * 0.34", "h": 0.66},
+      "wrap": {"theta": 180, "y": "y_waist - 0.72", "ring": 6, "clear": 0.016}
+    },
+    {
+      "id": "gore5",
+      "name": "Gore 5 (Magenta Berry)",
+      "color": "#C42E7B",
+      "shape": {"kind": "trapezoid", "top": "waist / 6 * 1.07", "bottom": "hip * 0.34", "h": 0.66},
+      "wrap": {"theta": 240, "y": "y_waist - 0.72", "ring": 6, "clear": 0.016}
+    },
+    {
+      "id": "gore6",
+      "name": "Gore 6 (Blush Rose)",
+      "color": "#EE7DA8",
+      "shape": {"kind": "trapezoid", "top": "waist / 6 * 1.07", "bottom": "hip * 0.34", "h": 0.66},
+      "wrap": {"theta": 300, "y": "y_waist - 0.72", "ring": 6, "clear": 0.016}
+    }
+  ],
+  "seams": [
+    {"a": ["wb_front", {"edge": "bottom", "from": 0.0, "to": 0.3333}], "b": ["gore6", "top"]},
+    {"a": ["wb_front", {"edge": "bottom", "from": 0.3333, "to": 0.6667}], "b": ["gore1", "top"]},
+    {"a": ["wb_front", {"edge": "bottom", "from": 0.6667, "to": 1.0}], "b": ["gore2", "top"]},
+    {"a": ["wb_back", {"edge": "bottom", "from": 0.0, "to": 0.3333}], "b": ["gore3", "top"]},
+    {"a": ["wb_back", {"edge": "bottom", "from": 0.3333, "to": 0.6667}], "b": ["gore4", "top"]},
+    {"a": ["wb_back", {"edge": "bottom", "from": 0.6667, "to": 1.0}], "b": ["gore5", "top"]},
+    {"a": ["gore1", "right"], "b": ["gore2", "left"]},
+    {"a": ["gore2", "right"], "b": ["gore3", "left"]},
+    {"a": ["gore3", "right"], "b": ["gore4", "left"]},
+    {"a": ["gore4", "right"], "b": ["gore5", "left"]},
+    {"a": ["gore5", "right"], "b": ["gore6", "left"]},
+    {"a": ["gore6", "right"], "b": ["gore1", "left"]}
+  ]
+}
