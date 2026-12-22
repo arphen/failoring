@@ -71,6 +71,9 @@ static func build(plan: Dictionary, sections: Dictionary, arms: Dictionary, stan
 	sim.set_param("newton_iterations", quality["newton"])
 	sim.set_param("seam_stiffness", seam_stiffness)
 	sim.set_param("seam_ramp_frames", ramp_frames)
+	# seams are drawn closed at a steady speed instead of snapping shut (FL_SEAMSNAP=1: the old way, for comparison)
+	if OS.get_environment("FL_SEAMSNAP") != "1":
+		sim.set_param("seam_close_frames", int(quality.get("seam_close", ramp_frames + 4)))
 	sim.set_param("self_collision", 1 if self_collision else 0)
 	sim.set_param("tension_stiffness", 1)  # the browser turns this on for garments
 	# Skin friction inside the Newton solve (cloth_friction.cpp, mode 2): Coulomb with the contact force. The solver's
@@ -80,6 +83,14 @@ static func build(plan: Dictionary, sections: Dictionary, arms: Dictionary, stan
 	# and 3.2 -> 1.6 (tee), the tee sagged 18 -> 9 mm over the walk, its standing motion 2.1 -> 0.3 mm/frame.
 	# FL_FRICTION=0 restores the old mode (comparisons).
 	sim.set_param("body_friction_mode", float(OS.get_environment("FL_FRICTION")) if OS.has_environment("FL_FRICTION") else 2.0)
+	# Cloth edges can be held out of the body too, not only the vertices (cloth_edge_contact.cpp). Off: with two garments on
+	# it worked against the contact between them, and a tee over chinos was pulled off a shoulder by the walk in 3 of 4 runs
+	# of tests/dress_probe.gd (0 of 10 without it). FL_EDGE=4000 turns it on.
+	sim.set_param("edge_contact", float(OS.get_environment("FL_EDGE")) if OS.has_environment("FL_EDGE") else 0.0)
+	# air resistance (cloth_air.cpp; 1.3 = a flat plate across the flow) and friction between cloth layers. FL_AIR=0,
+	# FL_SELFFRIC=0: without.
+	sim.set_param("air_drag", float(OS.get_environment("FL_AIR")) if OS.has_environment("FL_AIR") else 1.3)
+	sim.set_param("self_friction", float(OS.get_environment("FL_SELFFRIC")) if OS.has_environment("FL_SELFFRIC") else 1.0)
 	# FL_FAST=1: the inexact solve of docs/GPU_SOLVER_NOTES.md (10 substeps, one linearised solve each, block-Jacobi CG
 	# capped at 100 iterations, 3% strain limit), the GPU-shaped policy, for comparison with the Newton default.
 	if OS.get_environment("FL_FAST") == "1":
@@ -101,6 +112,7 @@ static func build(plan: Dictionary, sections: Dictionary, arms: Dictionary, stan
 	sim.begin()
 	var order: Array = []
 	var first := {}
+	var layers: Array = []   # garments of an outfit, inner first (the pieces come in that order)
 	for pc in plan["pieces"]:
 		# an outfit's merged plan carries each piece's own fabric (outfit.gd); a single garment uses fabric_id
 		var fab := String(pc.get("fabric", fabric_id))
@@ -119,6 +131,9 @@ static func build(plan: Dictionary, sections: Dictionary, arms: Dictionary, stan
 		if idx < 0:
 			push_error("plan_loader: panel failed: " + String(pc.get("id", "?")))
 			return {}
+		if not layers.has(pc.get("garment", 0)):
+			layers.append(pc.get("garment", 0))
+		sim.set_panel_layer(idx, layers.size() - 1)
 		order.append(String(pc["id"]))
 		first[String(pc["id"])] = sim.get_first_vertex(idx)
 	var index_of := {}

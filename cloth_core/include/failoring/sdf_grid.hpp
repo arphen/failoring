@@ -37,6 +37,14 @@ struct SdfGridParams {
     // counts for inside/outside): a triangle is buried when points buriedOffset outside it are inside the body.
     bool dropBuried = true;
     Real buriedOffset = 0.001;
+    // Only the part of the body near the cloth needs the fine level: with clip on, bricks outside the box are left out
+    // (queries there get the coarse level) and buried skin is looked for only near it. The caller adds its own margin.
+    bool clip = false;
+    Vec3 clipLo, clipHi;
+    // The fine level can be baked in this many horizontal slabs, each on its own with a halo, on up to `threads` threads.
+    // The result depends on `slabs`, not on `threads`. 1 = in one piece.
+    int slabs = 1;
+    int threads = 1;
 };
 
 struct SdfGridStats {
@@ -53,14 +61,13 @@ public:
     // outside). Returns false for an empty mesh.
     bool bake(const std::vector<Vec3>& verts, const std::vector<std::array<int, 3>>& tris, const SdfGridParams& p = {});
     // Signed distance (negative inside); writes the gradient (unit length near the surface) when grad != nullptr.
+    // Safe to call from several threads at once.
     Real eval(const Vec3& p, Vec3* grad) const;
     bool empty() const { return coarse_.empty(); }
     const SdfGridStats& stats() const { return stats_; }
     const SdfGridParams& params() const { return p_; }
     // Positions and values of all fine samples (tests and diagnostics).
     void fineSamples(std::vector<Vec3>& pos, std::vector<float>& val) const;
-    // Which level answered the last queries (diagnostics only; not thread safe).
-    mutable long long fineQueries = 0, coarseQueries = 0;
 
 private:
     bool evalFine(const Vec3& p, Real& v, Vec3* grad) const;

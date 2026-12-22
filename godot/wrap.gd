@@ -407,7 +407,9 @@ func _arm_pos(u: float, v: float) -> Array:
 	var loose: float = 0.0 if _wrap.get("loose", null) == null else float(_wrap["loose"])
 	var r: float = maxf(float(ra) + 0.004, minf(float(ra) + clear_dist() + loose, width / TAU))
 	var phiSeam: float = (0.0 if _wrap.get("phiSeam", null) == null else float(_wrap["phiSeam"])) * PI / 180.0
-	var ph: float = phiSeam + TAU * t
+	# wrap.turn = -1: the piece goes round the arm the other way (its pattern is drawn from the other side of the cloth), so
+	# that the edge sewn to the front piece is at the front of the arm (arrange.gd fit_sleeve chooses)
+	var ph: float = phiSeam + TAU * t * float(_wrap.get("turn", 1.0))
 	var cs := cos(ph)
 	var sn := sin(ph)
 	return [c[0] + r * (cs * e0[0] + sn * e1[0]), c[1] + r * (cs * e0[1] + sn * e1[1]), c[2] + r * (cs * e0[2] + sn * e1[2])]

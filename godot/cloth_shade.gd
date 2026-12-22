@@ -30,6 +30,8 @@ var _grid := PackedFloat32Array()       # distance to the body surface, in grid 
 var _ao := PackedFloat32Array()         # per display vertex, colour alpha
 var _sc := PackedVector2Array()         # per display vertex (strain, curvature), each in [-1, 1]
 var _cached := false
+var _edge := PackedFloat32Array()       # per display vertex: distance to and length along the nearest hem, then seam (m)
+var _no_strain := PackedFloat32Array()  # zeros, for poses that come without strain (the arranged pieces)
 
 
 func set_quality(level: String) -> void:
@@ -38,15 +40,23 @@ func set_quality(level: String) -> void:
 	_cached = false
 	for fid in _mats.keys():
 		(_mats[fid] as ShaderMaterial).set_shader_parameter("weave_on", 1.0 if bool(_q["weave"]) else 0.0)
+		(_mats[fid] as ShaderMaterial).set_shader_parameter("detail_on", 1.0 if bool(_q["weave"]) else 0.0)
 
 
 # Once per build. meta: plan_loader build result (n, ranges, uv); edges: midpoint edge pairs (editor mesh_edges);
 # pieces: the merged pieces with their fabric; body: standing body positions; disp_idx: display triangles.
-func setup(meta: Dictionary, edges: PackedInt32Array, pieces: Array, default_fabric: String, body: PackedVector3Array, disp_idx: PackedInt32Array) -> void:
+func setup(meta: Dictionary, edges: PackedInt32Array, pieces: Array, default_fabric: String, body: PackedVector3Array, disp_idx: PackedInt32Array, edge_data := PackedFloat32Array()) -> void:
 	var n: int = meta["n"]
 	var ecount := edges.size() / 2
 	_nd = n + ecount
 	_idx = disp_idx
+	_edge = edge_data
+	if _edge.size() != 4 * _nd:
+		_edge = PackedFloat32Array()
+		_edge.resize(4 * _nd)
+		_edge.fill(1.0)   # no hem or seam within a metre: none drawn
+	_no_strain = PackedFloat32Array()
+	_no_strain.resize(4 * _nd)
 	_rest = PackedVector2Array()
 	_rest.resize(_nd)
 	var piece_of := PackedInt32Array()
@@ -115,6 +125,7 @@ func _mat(fid: String) -> ShaderMaterial:
 	if not _mats.has(fid):
 		var m := Look.cloth_material(fid)
 		m.set_shader_parameter("weave_on", 1.0 if bool(_q["weave"]) else 0.0)
+		m.set_shader_parameter("detail_on", 1.0 if bool(_q["weave"]) else 0.0)
 		_mats[fid] = m
 	return _mats[fid]
 
@@ -122,7 +133,7 @@ func _mat(fid: String) -> ShaderMaterial:
 # Writes the cloth into the ArrayMesh (one surface per fabric) and sets each surface's material on the node.
 # colors: the editor's per-vertex albedo (not modified). nrm: the display normals from the sim (C++
 # get_display_normals); when missing or the wrong size, look.gd computes them (Look.cloth_normals).
-func fill(am: ArrayMesh, node: MeshInstance3D, disp: PackedVector3Array, colors: PackedColorArray, nrm := PackedVector3Array()) -> void:
+func fill(am: ArrayMesh, node: MeshInstance3D, disp: PackedVector3Array, colors: PackedColorArray, nrm := PackedVector3Array(), strain := PackedFloat32Array()) -> void:
 	if _groups.is_empty() or disp.size() != _nd or colors.size() != _nd:
 		return
 	_tick += 1
@@ -146,10 +157,13 @@ func fill(am: ArrayMesh, node: MeshInstance3D, disp: PackedVector3Array, colors:
 	arr[Mesh.ARRAY_COLOR] = cols
 	arr[Mesh.ARRAY_TEX_UV] = _rest
 	arr[Mesh.ARRAY_TEX_UV2] = _sc
+	arr[Mesh.ARRAY_CUSTOM0] = _edge
+	arr[Mesh.ARRAY_CUSTOM1] = strain if strain.size() == 4 * _nd else _no_strain
+	var fmt := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	am.clear_surfaces()
 	for s in _groups.size():
 		arr[Mesh.ARRAY_INDEX] = _groups[s]["idx"]
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, fmt)
 	node.mesh = am  # the node sizes its surface overrides from the mesh, so it must see the surfaces first
 	for s in _groups.size():
 		node.set_surface_override_material(s, _groups[s]["mat"])

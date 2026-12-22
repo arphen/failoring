@@ -319,6 +319,7 @@ void ClothSolver::finalize() {
     else buildBlockPattern();
     vbdReady_ = false;  // VBD adjacency and colouring follow the elements
     slEdges_.clear();   // strain-limiting edges follow the mesh
+    ecEdges_.clear();
     finalized_ = true;
 }
 
@@ -508,6 +509,20 @@ void ClothSolver::solveSelfCollision() {
             x_[tr[0]] -= n * (cp.u * wa * lam);
             x_[tr[1]] -= n * (cp.v * wb * lam);
             x_[tr[2]] -= n * (cp.w * wc * lam);
+            if (p_.selfFriction > 0 && amount > 0) {
+                // Coulomb between the layers: the slip of this substep is taken back by up to mu times the normal push
+                const Vec3 slip = (x_[i] - xPrev_[i]) - ((x_[tr[0]] - xPrev_[tr[0]]) * cp.u + (x_[tr[1]] - xPrev_[tr[1]]) * cp.v + (x_[tr[2]] - xPrev_[tr[2]]) * cp.w);
+                const Vec3 ut = slip - n * dot(slip, n);
+                const Real ul = length(ut);
+                if (ul > 1e-12) {
+                    const Real mu = p_.selfFriction * 0.5 * (muK_[i] + muK_[tr[0]]);
+                    const Vec3 f = ut * (-std::min(Real(1), mu * amount / ul) / denom);
+                    x_[i] += f * wp;
+                    x_[tr[0]] -= f * (cp.u * wa);
+                    x_[tr[1]] -= f * (cp.v * wb);
+                    x_[tr[2]] -= f * (cp.w * wc);
+                }
+            }
         }
     }
 }

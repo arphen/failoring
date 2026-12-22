@@ -7,6 +7,7 @@
 #include "failoring/material.hpp"
 #include "failoring/mesh_sizing.hpp"
 #include "failoring/mesher.hpp"
+#include "failoring/parallel.hpp"
 #include "failoring/sparse_chol.hpp"
 #include <chrono>
 #include <random>
@@ -222,6 +223,54 @@ int main() {
         std::printf("  n=%d nnzL=%lld supernodes=%d  supernodal %.1f ms vs reference %.1f ms (%.1fx); |x1-x2|max=%.1e residual=%.1e\n", N, A.nnzL(),
                     A.supernodeCount(), tSuper * 1e3, tRef * 1e3, tRef / tSuper, dmax, rmax);
         CHECK_MSG(dmax < 1e-10 && rmax < 1e-10, "supernodal solve differs: %.2e / %.2e", dmax, rmax);
+
+        // The threaded factorisation: same bits for any number of threads, in both precisions, also for a matrix that falls
+        // into separate parts (several garments), whose parts end up interleaved in the elimination order.
+        std::printf("[threaded Cholesky: bits do not depend on the threads]\n");
+        for (int parts : {1, 3, 13}) {
+            std::vector<int> rs2(1, 0), col2, brs2(1, 0), bcol2;
+            std::vector<double> val2;
+            auto part = [&](int node) { return (node % G) * parts / G; };
+            for (int i = 0; i < N; ++i) {
+                for (int e = rs[i]; e < rs[i + 1]; ++e)
+                    if (part(i / 3) == part(col[e] / 3)) { col2.push_back(col[e]); val2.push_back(val[e]); }
+                rs2.push_back(static_cast<int>(col2.size()));
+            }
+            for (int i = 0; i < G * G; ++i) {
+                for (int e = brs[i]; e < brs[i + 1]; ++e)
+                    if (part(i) == part(bcol[e])) bcol2.push_back(bcol[e]);
+                brs2.push_back(static_cast<int>(bcol2.size()));
+            }
+            const std::vector<int> order2 = nestedDissectionOrder(G * G, brs2, bcol2, xyz);
+            std::vector<int> perm2;
+            for (int v : order2) for (int a = 0; a < 3; ++a) perm2.push_back(3 * v + a);
+            for (bool single : {false, true}) {
+                std::vector<double> ref;
+                double worst = 0;
+                bool same = true;
+                for (int threads : {1, 2, 3, 5, 8}) {
+                    ThreadPool::get().setThreads(threads);
+                    SparseCholesky C;
+                    C.analyze(N, rs2, col2, perm2);
+                    for (int rep = 0; rep < 12; ++rep) {
+                        std::vector<double> x;
+                        CHECK(single ? C.factorSingle(val2) : C.factor(val2));
+                        C.solve(b, x);
+                        if (ref.empty()) ref = x;
+                        same = same && x == ref;
+                        for (int i = 0; i < N; ++i) {
+                            double r = -b[i];
+                            for (int e = rs2[i]; e < rs2[i + 1]; ++e) r += val2[e] * x[col2[e]];
+                            worst = std::max(worst, std::fabs(r));
+                        }
+                    }
+                }
+                ThreadPool::get().setThreads(0);
+                std::printf("  %2d parts, %s: residual %.1e, %s\n", parts, single ? "single" : "double", worst, same ? "identical" : "DIFFERENT");
+                CHECK(same);
+                CHECK_MSG(worst < (single ? 1e-5 : 1e-12), "threaded solve residual %.2e", worst);
+            }
+        }
     }
     FINISH();
 }

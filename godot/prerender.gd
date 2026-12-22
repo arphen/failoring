@@ -12,7 +12,7 @@ extends RefCounted
 
 const PlanLoader = preload("res://plan_loader.gd")
 const MAGIC := "FLSHOW01"
-const VERSION := 2          # 2: display mesh with two subdivision levels (more vertices). Bump when the solver setup, the scenario data or the file format changes
+const VERSION := 3          # 2: display mesh with two subdivision levels (more vertices). 3: dressed like the live view (raised arms), new solver settings. Bump when the solver setup, the scenario data or the file format changes
 const LEAD := 0.5           # seconds the body moves from the standing pose into the scenario's first pose
 const SIM_DT := 1.0 / 60.0
 const DISPLAY_MARGIN := 0.0008
@@ -114,7 +114,7 @@ func work(job: Dictionary) -> Dictionary:
 	var max_steps := int(job.get("max_steps", -1))
 	var ramp := int(inp["ramp_frames"])
 	_report("build", 0.0)
-	var built: Dictionary = PlanLoader.build(inp["plan"], inp["sections"], inp["arms"], inp["stand"], inp["tris"],
+	var built: Dictionary = PlanLoader.build(inp["plan"], inp["sections"], inp["arms"], inp.get("start", inp["stand"]), inp["tris"],
 		String(inp["fabric_id"]), q, float(inp["seam_stiffness"]), ramp, bool(inp["collide"]))
 	if built.is_empty():
 		return _fail("the garment could not be built")
@@ -128,8 +128,16 @@ func work(job: Dictionary) -> Dictionary:
 	for f in range(1, settle + 1):
 		if _is_cancelled():
 			return _fail("cancelled")
-		if ramp > 0 and f <= ramp + 1:
-			sim.set_param("gravity_y", -9.81 * minf(1.0, pow(float(f) / float(ramp), 2.0)))
+		# "dress": one step a frame, as in the live view (editor.gd _dress_step); without it, a plain gravity ramp
+		var job_f := {"move": false}
+		if inp.has("dress"):
+			job_f = inp["dress"][f - 1]
+		elif ramp > 0 and f <= ramp + 1:
+			job_f["gravity"] = -9.81 * minf(1.0, pow(float(f) / float(ramp), 2.0))
+		if bool(job_f["move"]):
+			sim.set_body_positions(job_f["body"])
+		if job_f.has("gravity"):
+			sim.set_param("gravity_y", job_f["gravity"])
 		sim.step(1)
 		_report("settle", float(f) / float(settle) * 0.25)
 

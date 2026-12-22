@@ -64,6 +64,10 @@ struct SolverParams {
     int newtonIterations = 12;   // implicit: max Newton steps per substep (stops early once converged)
     bool reuseFactorization = false;  // chord Newton: factor once per step, reuse for later iterations
     Real newtonTolerance = 1e-6;  // implicit: stop when the largest vertex update is below this (m)
+    // Implicit: factor the Newton matrix in single precision (about twice as fast). It only steers the Newton direction;
+    // forces, energies and positions stay double. Falls back to double when a factorisation fails. The static solve
+    // (solveStatic) always uses double: without the inertia term its matrix can be close to singular.
+    bool singlePrecision = true;
     int cgMaxIterations = 2000; // implicit: conjugate-gradient cap per Newton step
     int cholMaxAge = 6;         // CholeskyPCG: refactor after this many solves with the same factor
     Real cgTolerance = 1e-5;    // implicit: relative residual target
@@ -87,6 +91,11 @@ struct SolverParams {
     Vec3 gravity{0, -9.81, 0};
     Real seamStiffness = 20000.0;  // N/m of seam length (thread + construction)
     int seamRampFrames = 0;        // >0: seams fade in over this many frames (helps assembling far-apart panels)
+    // >0: a seam is a row of cables that shorten from the gap they start with to nothing, the longest within this many frames
+    // (implicit integrator). All shorten at the same speed, so a seam closes from where its edges meet outwards, like a zipper. With 0
+    // an open seam is a spring of zero rest length, which snaps shut in a frame or two and can carry a sleeve through the
+    // arm inside it. seamRampFrames does not apply while this is on.
+    int seamCloseFrames = 0;
     Real contactOffset = 0.0015;   // m, extra clearance cloth <-> body
     Real contactBand = 1e-4;       // m, implicit: a vertex this close to the body and pushed towards it is held (not released)
     // Implicit: include the (PSD) tension part of the stretch Hessian (off in the core, on in the app). Without it Newton
@@ -129,6 +138,20 @@ struct SolverParams {
     // noisy and a wedged tube on a narrow-waist body shows growing stick-slip bursts (~0.1 mm/frame), so it is not the
     // default yet; with the K1 soft skin (smooth normal force) it settles. docs/handoff/OPUS_SESSION_1.md.
     int bodyFrictionMode = 0;
+    // Body contact at the middle of every cloth edge (cloth_edge_contact.cpp), N/m; 0 = vertices only. Keeps a coarse mesh
+    // from being threaded through an arm. edgeContactRadius: the thinnest limb a resting edge may span without feeling it.
+    Real edgeContact = 0.0;
+    Real edgeContactRadius = 0.04;
+    // Air resistance (implicit integrator, cloth_air.cpp): pressure 1/2 * airDensity * airDrag * vn^2 against the speed vn
+    // of each triangle along its normal, relative to `wind`. 0 = none (cloth falls like lead). For light cloth this is as
+    // large as its weight at walking speed: silk charmeuse (70 g/m2) has a terminal velocity of about 1 m/s. airDrag is
+    // a drag coefficient (about 1.2-2 for a flat plate across the flow).
+    Real airDrag = 0.0;
+    Real airDensity = 1.204;       // kg/m^3, 20 degrees C
+    Vec3 wind{0, 0, 0};            // m/s
+    // Coulomb friction between cloth layers (vertex-triangle self collision), as a multiple of the fabrics' own kinetic
+    // friction coefficient. 0 = layers slide freely.
+    Real selfFriction = 0.0;
     // m/s, mode 2: slip speed below which a contact counts as sticking (smoothing). A contact held below the friction
     // limit creeps at up to this speed, so it must be small: 1e-3 let a resting soft-skin tube creep 0.015 mm/frame.
     Real frictionSlipVelocity = 1e-5;
@@ -356,7 +379,10 @@ private:
         int a, b0, b1;
         Real t, alpha, lam;
         int slot[9];
+        Real gap0 = 0;  // distance at the first frame (seamCloseFrames)
     };
+    Real seamTaken_ = -1;   // length drawn in so far: a link may still be gap0 - seamTaken_ long; < 0 = closed seams (springs)
+    Real seamGapMax_ = 0;
 
     void finalize();
     // VBD (cloth_vbd.cpp)
@@ -435,6 +461,30 @@ private:
     // Regularised Newton solve of one stage; see cloth_static.cpp.
     StaticNewton staticNewton(Real alpha, Real lam, int maxIt, Real stepTol, Real resTol, Real weightNorm, Real maxStepCap);
     void stepImplicit();
+    // Threads: contiguous vertex ranges, each with the elements that touch it (ascending). A range adds up only its own
+    // rows, element by element in the global order, so the sums have the same bits for any number of ranges.
+    struct RowRange { int v0 = 0, v1 = 0; std::vector<int> tri, bend, seam; };
+    std::vector<RowRange> ranges_;
+    int rangesFor_ = 0;
+    void buildRanges();
+    bool staticSolve_ = false;    // inside staticNewton
+    bool factorSingle_ = false;   // this solve factors in single precision
+    // body contact between the vertices (cloth_edge_contact.cpp)
+    struct EdgeContact { int a = 0, b = 0; Real len = 0, allow = 0; };
+    std::vector<EdgeContact> ecEdges_;
+    std::vector<int> ecCand_;
+    std::vector<Vec3> ecN_;
+    mutable std::vector<Real> ecE_;
+    void edgeContactSetup();
+    void edgeContactCandidates();
+    void edgeContactAssemble();
+    Real edgeContactNarrow(Real maxStep);
+    Real edgeContactEnergy() const;
+    // air resistance (cloth_air.cpp): per triangle, the frozen normal and the lagged drag factor of this substep
+    struct AirC { Vec3 n; Real k = 0; Real d0 = 0; };
+    std::vector<AirC> air_;
+    void airLag(Real h);
+    Real airEnergy(size_t c) const;
     void stepXpbd();
     // Gradient of the constraint energy (into grad_) and Gauss-Newton Hessian (into K_).
     void assembleEnergy(Real seamScale);

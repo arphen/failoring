@@ -8,7 +8,7 @@
 # then a checksum of every frame's cloth positions (compare between builds: an unchanged checksum means unchanged
 # numbers). Options by environment:
 #   BENCH_TEE_ONLY=1      the tee alone (default: tee + pencil skirt + chinos)
-#   BENCH_QUALITY=<key>   Simulation quality (default: the editor's default, preview)
+#   BENCH_QUALITY=<key>   Simulation quality (default: the editor's default, standard)
 #   BENCH_BODY_H=<m>      body grid spacing override (debug: 0.007 is the reference, 0.010 the draft/preview grid)
 #   BENCH_SETTLE, BENCH_WALK   frames before the walk (48) and walk frames (24)
 #   BENCH_DUMP=<path>     writes the last frame's cloth positions as text (one "x y z" per line)

@@ -133,6 +133,7 @@ static func fit_sleeve(p: Dictionary, w: Dictionary, pieces: Array, seams: Array
 	var pid := String(p["id"])
 	var mine := []    # pattern points on the sleeve
 	var theirs := []  # their positions on the body (fixed)
+	var face := PackedFloat32Array()   # +1 where the point is sewn to a front piece, -1 to a back piece
 	var wraps := {}
 	for s in seams:
 		var a := String(s["a"][0])
@@ -159,26 +160,47 @@ static func fit_sleeve(p: Dictionary, w: Dictionary, pieces: Array, seams: Array
 			mine.append(_edge_point(p["outline"], int(my_side[1]), lerpf(rm.x, rm.y, f)))
 			var q2 := _edge_point(other["outline"], int(ot_side[1]), lerpf(ro.x, ro.y, fo))
 			theirs.append(wo.point(q2.x, q2.y))
+			face.append(signf(cos(deg_to_rad(float((other["wrap"] as Dictionary).get("theta", 0.0))))))
 	if mine.is_empty():
 		return w
-	var best := w
-	var best_gap := 1e9
+	# Which way round the arm: the edge sewn to the front piece belongs at the front of the arm. The gaps cannot tell (both
+	# armhole edges are laid at the side of the body), and the wrong way is a sleeve with half a twist in it, which the seams
+	# can only close by dragging it through the arm.
+	var way := 0.0
+	var qt: Dictionary = p.duplicate(true)
+	qt["wrap"] = w
+	var wt = Wrap.new(qt, secs, arms)
+	var zm := 0.0
+	for k in mine.size():
+		zm += wt.point(mine[k].x, mine[k].y).z / float(mine.size())
+	for k in mine.size():
+		way += face[k] * (wt.point(mine[k].x, mine[k].y).z - zm)
+	w["turn"] = float(w.get("turn", 1.0)) * (-1.0 if way < 0.0 else 1.0)
+	# where along the arm, and turned by how much: the start with the smallest mean seam gap
+	var best := {"w": w, "gap": 1e9}
 	var st := -0.16
 	while st <= 0.1001:
-		var w2: Dictionary = w.duplicate(true)
-		w2["sTop"] = st
-		var q3: Dictionary = p.duplicate(true)
-		q3["wrap"] = w2
-		var wr = Wrap.new(q3, secs, arms)
-		var sum := 0.0
-		for k in mine.size():
-			sum += wr.point(mine[k].x, mine[k].y).distance_to(theirs[k])
-		var gap := sum / float(mine.size())
-		if gap < best_gap:
-			best_gap = gap
-			best = w2
+		_try_sleeve(p, w, {"sTop": st}, secs, arms, mine, theirs, best)
 		st += 0.02
-	return best
+	var phi0 := float(w.get("phiSeam", 0.0))
+	for dphi in [-30.0, -20.0, -10.0, 10.0, 20.0, 30.0]:
+		_try_sleeve(p, best["w"], {"phiSeam": phi0 + dphi}, secs, arms, mine, theirs, best)
+	return best["w"]
+
+
+static func _try_sleeve(p: Dictionary, base: Dictionary, change: Dictionary, secs: Dictionary, arms: Dictionary, mine: Array, theirs: Array, best: Dictionary) -> void:
+	var w2: Dictionary = base.duplicate(true)
+	w2.merge(change, true)
+	var q: Dictionary = p.duplicate(true)
+	q["wrap"] = w2
+	var wr = Wrap.new(q, secs, arms)
+	var sum := 0.0
+	for k in mine.size():
+		sum += wr.point(mine[k].x, mine[k].y).distance_to(theirs[k])
+	var gap := sum / float(mine.size())
+	if gap < float(best["gap"]) - 1e-6:
+		best["gap"] = gap
+		best["w"] = w2
 
 
 static func _side_range(side: Array) -> Vector2:

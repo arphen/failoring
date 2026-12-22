@@ -106,6 +106,15 @@ By eye (walking montage) the tee now reads as a T-shirt on average, tall, curvy,
 sleeves attached. Petite still shows small flaps at one sleeve. Left: the 7-8 cm cap gap (the cap could start on the
 armhole itself), the wide neckline (idea 4).
 
+## Done 2026-12-22: the sleeves were wrapped the wrong way round
+
+The remaining root cause: `wrap.gd` laid each sleeve round the arm back to front, so the edge that is sewn to the front armhole
+started behind the arm, and the seams pulled the sleeve through the arm to reach it. `Arrange.fit_sleeve` now picks the
+direction (`wrap.turn`) from which edge is sewn to which body piece, then searches the position along and round the arm.
+With arms raised further (`DRESS_ABDUCT` 0.85), a slimmer start body (`BodyGen.slim_offsets`) and seams that close
+gradually, the average tee has 0-12 cloth edges through the body (before: 28-30). Over chinos both arms are in the sleeves
+and both shoulders covered in 10 of 10 nudged runs (average, petite, curvy); before, one arm was outside in 3 of 3.
+
 ## Ideas, in the order I would try them
 
 1. **Give the shoulder rows a hull that includes the shoulder.** For `fit` rows from the armpit up to the neck use the union of the

@@ -18,7 +18,8 @@ const RAMP := 20
 const SEAM_STIFFNESS := 20000.0
 const TUBE_W := 0.44   # m: each panel is 44 cm wide, round the torso
 const TUBE_H := 0.40   # m: and 40 cm tall
-const TUBE_Y := 0.95   # m: the lower edge at about hip height (the top is 40 cm above it)
+const TUBE_Y := 1.42   # m: the lower edge at the shoulders, so the top is above the head and can close. (It was 0.95: there the
+                       # neck is between the two edges, and the top only closed because the cloth cut through it.)
 
 var fails := 0
 

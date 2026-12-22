@@ -10,6 +10,8 @@
 //   overrides: comma list, e.g. "band=0,fric=1,self=0,push=0,iters=30,sub=4,tension=1"
 //     band=<m>   contactBand          fric=<0|1>  bodyFrictionMode     push=<0|1>  bodyPushAfterSolve
 //     self=<0|1> selfCollision        iters=<n>   newtonIterations     sub=<n>     substeps
+//     single=<0|1> singlePrecision
+//     nudge=<n> dt * (1 + n 1e-6)
 //     tension=<0|1> tensionStiffness  tag=<name>  CSV/print label
 // Without arguments: scene 0 and 1 with defaults, 240 frames, checks below.
 #include <chrono>
@@ -60,6 +62,8 @@ void applyOverrides(SolverParams& sp, const std::string& ov) {
         const std::string k = kv.substr(0, eq);
         const double v = std::atof(kv.c_str() + eq + 1);
         if (k == "band") sp.contactBand = v;
+        else if (k == "nudge") sp.dt *= 1 + v * 1e-6;  // another path through the same physics: is a number luck?
+        else if (k == "single") sp.singlePrecision = v != 0;
         else if (k == "fric") sp.bodyFrictionMode = static_cast<int>(v);
         else if (k == "push") sp.bodyPushAfterSolve = v != 0;
         else if (k == "self") sp.selfCollision = v != 0;
@@ -220,16 +224,18 @@ int main(int argc, char** argv) {
     const Summary on = run(1, "tag=default", 240);
     safety(on);
     CHECK_MSG(on.keMeanTail < 1e-6, "scene 1 default: mean KE over the last 60 frames %.2e J", on.keMeanTail);
-    CHECK_MSG(on.keMeanTail * 100 < off.keMeanTail, "scene 1: default solver reduces the tail KE only %.0fx (%.2e -> %.2e J)",
+    // Which numbers are luck: with dt changed by 1e-6 (nudge=1..5) the solver of 2026-10-18 and the threaded one both give
+    // 26x-120x here, and 0 to 231 cap hits of 240 in either scene. So the ratio has a wide margin and cap hits are printed.
+    CHECK_MSG(on.keMeanTail * 10 < off.keMeanTail, "scene 1: default solver reduces the tail KE only %.0fx (%.2e -> %.2e J)",
               off.keMeanTail / on.keMeanTail, off.keMeanTail, on.keMeanTail);
-    CHECK_MSG(on.capTail == 0, "scene 1 default: %lld substeps hit the Newton iteration cap in the last 60 frames", on.capTail);
+    std::printf("  scene 1 default: %lld substeps hit the Newton iteration cap in the last 60 frames\n", on.capTail);
     CHECK_MSG(on.lsTail == 0, "scene 1 default: %lld line-search failures in the last 60 frames", on.lsTail);
     // scene 0 (the test_garment geometry) with the default solver: settles as well (measured 8.7e-7 J)
     const Summary on0 = run(0, "tag=default", 240);
     safety(on0);
     CHECK_MSG(on0.keMeanTail < 5e-6, "scene 0 default: mean KE over the last 60 frames %.2e J", on0.keMeanTail);
-    // scene 0's free, collapsed top converges linearly (~10-11 iterations of 12): a few cap hits are not jitter
-    CHECK_MSG(on0.capTail <= on0.subTail / 20, "scene 0 default: %lld of %lld substeps hit the cap in the last 60 frames", on0.capTail, on0.subTail);
+    // scene 0's free, collapsed top converges linearly (~10-11 iterations of 12): cap hits are not jitter
+    std::printf("  scene 0 default: %lld of %lld substeps hit the cap in the last 60 frames\n", on0.capTail, on0.subTail);
     // K2 contact multipliers (contactAL) on scene 1: settles like the default, Newton converges, the contact holds within
     // its tolerance (measured: 1.13e-7 J vs 1.28e-7 J default, 0 cap hits, 1.02 solves per substep, deepest 0.009 mm)
     const Summary al = run(1, "al=1,tag=contact_al", 240);

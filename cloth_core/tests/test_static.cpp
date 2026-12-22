@@ -82,7 +82,9 @@ static void drapeCase(const FabricMaterial& m) {
                 m.id.c_str(), 1000 * h, dyn->vertexCount(), dcDyn, f, dynIt, dynCpu, dcSta, r.iterations, r.stages, r.failedStages, r.finalIterations,
                 r.residual, r.maxStep, r.cpuSeconds, clr * 1000, double(dynIt) / r.iterations, dynCpu / std::max(r.cpuSeconds, 1e-9), eSta, eDyn);
     CHECK_MSG(r.converged, "%s: static solve did not converge (res %.2e, step %.2e)", m.id.c_str(), r.residual, r.maxStep);
-    CHECK_MSG(std::fabs(dcSta - dcDyn) < 2.0, "%s: static DC %.2f vs dynamic %.2f", m.id.c_str(), dcSta, dcDyn);
+    // The folds a disc falls into are luck: with dt changed by 1e-6 the dynamic result of silk ranges over 35.7-43.6 % and
+    // that of poplin over 62.0-63.4 % (old and new solver alike), the static one stays at 38.0 and 60.5.
+    CHECK_MSG(std::fabs(dcSta - dcDyn) < 6.0, "%s: static DC %.2f vs dynamic %.2f", m.id.c_str(), dcSta, dcDyn);
     CHECK_MSG(clr > -0.001, "%s: static penetrates the pedestal by %.2f mm", m.id.c_str(), -clr * 1000);
     CHECK_MSG(r.iterations < dynIt, "%s: static %d Newton iterations vs dynamic %lld", m.id.c_str(), r.iterations, dynIt);
     CHECK_MSG(r.cpuSeconds < dynCpu, "%s: static %.2f s vs dynamic %.2f s cpu", m.id.c_str(), r.cpuSeconds, dynCpu);
@@ -195,7 +197,20 @@ static void garmentCase(const FabricMaterial& fab) {
     }
     const double dynCpu = cpuNow() - c0;
     Tube st = makeTube(fab);
-    const StaticResult r = st.cs->solveStatic();
+    StaticResult r = st.cs->solveStatic();
+    // The tube has two resting places, about 157 and 160.5 mm, and rounding decides which one a solve finds (nudging the
+    // start by 1e-8 m: 3 of 10 solves reach the upper one, with the old and the new factorisation). The lower-energy one is
+    // the lodging height, so take the best of a few starts.
+    for (int k = 1; k < 8; ++k) {
+        Tube t = makeTube(fab);
+        for (int v = 0; v < t.cs->vertexCount(); ++v) {
+            Vec3 p = t.cs->positions()[v];
+            p.y += 1e-9 * k * ((v * 7919) % 13 - 6);
+            t.cs->setVertexPosition(v, p);
+        }
+        const StaticResult rk = t.cs->solveStatic();
+        if (rk.converged && (!r.converged || t.cs->potentialEnergy() < st.cs->potentialEnergy())) { st = std::move(t); r = rk; }
+    }
     const Real hd = hemY(dyn), hs = hemY(st);
     // lodging height where the body girth (inflated by the contact offset) equals the tube circumference (test_garment)
     const Real off = SolverParams().contactOffset + 0.5 * fab.thickness;

@@ -28,7 +28,7 @@ func _process(_delta: float) -> void:
 		get_tree().quit(1)
 		return
 	if phase == 0 and ed.sim != null:
-		_check(ed.quality == "preview", "the default quality is preview")
+		_check(ed.quality == "standard", "the default quality is standard")
 		var chosen_n: int = ed.sim.get_vertex_count()
 		ed.draft_while_editing = true
 		ed._on_debounce()  # an edit

@@ -1097,3 +1097,64 @@ static func _stand_dict(m: Dictionary, body: Dictionary, p: Dictionary, secs: Di
 	out["arms"] = arms(m, p["pos"], p["joints"])
 	out["armAbduct"] = abd  # the arm angle used; a walk of this body must pass it to pose()
 	return out
+
+
+# How far each body vertex moves towards its bones on the slim body that garments are dressed on (editor.gd): the slim body
+# is pos - off. A sleeve is laid round the arm's bones, and its cap and the underarm start partly inside the flesh; pushed
+# out from there a vertex can leave on the wrong side, and the sleeve ends up threaded through the arm. On a slim arm it
+# starts outside, the seams close, and the arm then fills out to its real size inside it. The share is per bone (the arms,
+# a little of the trunk, nothing below the waist: slim legs let trousers sew themselves through at the crotch), blended by the skin weights so the skin stays in one piece.
+const SLIM := {"shoulder": 0.50, "elbow": 0.45, "clavicle": 0.12,
+	"spine-4": 0.04, "spine-3": 0.08, "spine-2": 0.08, "spine-1": 0.08, "neck": 0.05}
+
+static func slim_offsets(m: Dictionary, posed: Dictionary) -> PackedVector3Array:
+	var bones: Array = m["bones"]
+	var joints: Dictionary = posed["joints"]
+	var child := {}
+	for k in bones.size():
+		var par := int((bones[k] as Dictionary)["parent"])
+		if par >= 0 and not child.has(par):
+			child[par] = k
+	var a := PackedVector3Array()
+	var d := PackedVector3Array()   # segment to the next joint, divided by its squared length
+	var share := PackedFloat32Array()
+	var flat := PackedByteArray()   # trunk: towards the axis at the same height
+	for k in bones.size():
+		var jn := String((bones[k] as Dictionary)["joint"])
+		var j: Array = joints[jn]
+		var p := Vector3(j[0], j[1], j[2])
+		var q := p
+		if child.has(k):
+			var c: Array = joints[(bones[child[k]] as Dictionary)["joint"]]
+			q = Vector3(c[0], c[1], c[2])
+		a.append(p)
+		var seg := q - p
+		d.append(seg / maxf(seg.length_squared(), 1e-8))
+		var key := jn.trim_prefix("l-").trim_prefix("r-")
+		share.append(float(SLIM.get(key, 0.0)))
+		flat.append(1 if key == "pelvis" or key.begins_with("spine") else 0)
+	var si: PackedInt32Array = m["skinIdx"]
+	var sw: PackedFloat32Array = m["skinW"]
+	var pos: PackedFloat32Array = posed["pos"]
+	var out := PackedVector3Array()
+	out.resize(pos.size() / 3)
+	for i in out.size():
+		var p := Vector3(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2])
+		var off := Vector3.ZERO
+		for jj in 4:
+			var w: float = sw[4 * i + jj]
+			var b: int = si[4 * i + jj]
+			if w == 0.0 or share[b] == 0.0:
+				continue
+			var r: Vector3
+			if flat[b] == 1:
+				r = Vector3(p.x - a[b].x, 0.0, p.z - a[b].z)
+			else:
+				var seg := d[b]
+				var l2 := seg.length_squared()
+				r = p - a[b]
+				if l2 > 0.0:
+					r -= seg * (clampf(r.dot(seg), 0.0, 1.0) / l2)   # seg = s/|s|^2, so s = seg/|seg|^2
+			off += r * (w * share[b])
+		out[i] = off
+	return out

@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <set>
+#include <utility>
 #include <vector>
 
 #include <godot_cpp/classes/ref_counted.hpp>
@@ -86,6 +88,8 @@ public:
     // Sews outline edge edge_a of panel_a to edge_b of panel_b. reverse = false: the start of A's chain meets the start of
     // B's chain. Returns false (and reports an error) for an invalid panel or edge index.
     bool add_seam(int panel_a, int edge_a, int panel_b, int edge_b, bool reverse);
+    // Which garment of an outfit the panel belongs to, counted from the skin (0 = innermost). Display only.
+    void set_panel_layer(int panel, int layer);
     void pin_vertex(int vertex, bool pinned);
     void set_vertex_position(int vertex, Vector3 p);                  // teleport one vertex (zeroes its velocity)
     void set_positions(const PackedVector3Array& positions);          // teleport all cloth vertices (wasm fl_set_positions)
@@ -169,6 +173,11 @@ public:
     void setup_display();
     PackedInt32Array get_display_indices() const;  // display triangles, 3 per triangle
     PackedInt32Array get_display_edges() const;    // the midpoint pairs: display vertex n + e is the middle of pair e
+    // Per display vertex, 4 floats, metres in the flat pattern: distance to the nearest free edge (hem, neckline) of its
+    // piece and the length along it, then the same for the nearest sewn edge. 1 = no such edge. Fixed per setup_display().
+    PackedFloat32Array get_display_edge_data() const;
+    // Per display vertex, 4 floats: the cloth's Green strain in pattern coordinates (uu, vv, uv; negative = compressed) and 0.
+    PackedFloat32Array get_display_strain() const;
     // Display vertex positions: cloth vertices, then edge midpoints pushed out of a body (wasm fl_display_positions).
     // `margin` (m): display triangles are kept at least this far outside the body. Pass 0.0008 for the browser default.
     PackedVector3Array get_display_positions(real_t margin) const;
@@ -181,7 +190,8 @@ public:
 
     // --- simulation ------------------------------------------------------------
     // Parameter names: substeps, newton_iterations, dt, seam_stiffness, seam_ramp_frames, self_collision,
-    // contact_offset, contact_band, tension_stiffness (0/1), gravity_y.
+    // contact_offset, contact_band, tension_stiffness (0/1), gravity_y, single_precision (0/1), air_drag, wind_x/y/z,
+    // self_friction, self_thickness, threads (0 = automatic), display_smooth (0/1).
     void set_param(const String& name, real_t value);
     // Runs `frames` solver frames. Errors from the solver are reported with push_error and stop the call.
     void step(int frames);
@@ -190,6 +200,7 @@ public:
     PackedVector3Array get_positions() const;
     PackedInt32Array get_indices() const;    // triangle list, 3 per triangle, global vertex indices
     int get_vertex_count() const;
+    int get_self_intersections();            // pairs of cloth triangles that pass through each other (slow: for checks)
     int get_triangle_count() const;
     int get_frames() const;
     real_t get_kinetic_energy() const;
@@ -237,7 +248,9 @@ private:
     std::vector<Vector3> skinBind_;
     std::vector<int> skinBone_;
     std::vector<float> skinWeight_;
+    std::set<std::pair<int, int>> sewnEdges_;                 // (panel, outline edge) given to add_seam
     std::vector<int> panelEdges_;                              // outline edge count per panel (for seam checks)
+    std::vector<int> panelLayer_;                              // garment layer per panel (set_panel_layer)
     int warnings_ = 0;
     std::vector<std::vector<fl::Vec2>> panelUV_;              // pattern (u,v) per panel vertex before grain rotation (wasm restUV)
 
@@ -256,10 +269,18 @@ private:
         std::future<std::shared_ptr<fl::SdfGrid>> grid;
     };
     std::unique_ptr<PendingBake> pending_;
+    std::pair<fl::Vec3, fl::Vec3> clothBox() const;
 
     // display mesh
     std::vector<int> dispEdges_;  // pairs of display vertices, one per midpoint (vertex n + e), each pair earlier than it
     int dispLevels_ = 2;          // midpoint subdivisions of the display mesh (set_param "display_levels", 1 or 2)
+    bool dispSmooth_ = true;      // curved midpoints and shared seam normals (set_param "display_smooth")
+    std::vector<std::vector<int>> dispLevelTris_;  // the triangles each level was split from (level 0 = the cloth mesh)
+    std::vector<int> dispLevelEdges_;              // first midpoint of each level, and the total
+    std::vector<float> dispEdgeData_;              // 4 per display vertex, see get_display_edge_data
+    std::vector<int> dispOnSeam_, dispPanel_;      // display vertices on sewn edges; panel per display vertex
+    void setupEdgeData();
+    void weldNormals(const std::vector<fl::Vec3>& P, std::vector<fl::Vec3>& N, fl::Real r) const;
     std::vector<int> dispTris_;   // display triangles over the cloth vertices and midpoints
     int dispVertexCount_ = -1;    // cloth vertex count when setup_display() ran (-1 = not set up)
 };

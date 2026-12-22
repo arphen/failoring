@@ -333,7 +333,8 @@ void fragment() {
 	// the inside of the mouth is a real cavity behind the lips: moist pink-red at the lips, deeper red further in, with a
 	// gradient of occlusion, never a black hole
 	float in_depth = (mouth.z + 0.0035) - rp.z;
-	float inside_m = mouth_outline(rp, 0.0015) * smoothstep(0.0012, 0.0045, in_depth);
+	// (only as deep as the cavity goes: the nape lies straight behind the mouth)
+	float inside_m = mouth_outline(rp, 0.0015) * smoothstep(0.0012, 0.0045, in_depth) * (1.0 - smoothstep(0.050, 0.060, in_depth));
 	vec3 cav_col = tone * mix(vec3(0.62, 0.26, 0.24), vec3(0.16, 0.05, 0.05), smoothstep(0.004, 0.025, in_depth));
 	alb = mix(alb, cav_col, inside_m);
 	// the upper teeth, painted on the far wall of the cavity: ivory crowns with soft gaps, a curved lower edge, dim (they sit

@@ -1,5 +1,7 @@
 # Godot editor performance: measurements and what remains
 
+**2026-12-22:** the solver is 1.5-3x faster than the numbers below and the default quality is Standard; see `STATUS.md`.
+
 Branch `perf2/godot-editor`, from `origin/godot/editor-v5` (0acc58c). Baseline = that commit, built from a `git archive`
 of it. Everything below was measured in this container, not on the Mac: 2 vCPU shared with other agents (load between
 0.2 and 5 during the runs), Linux x86_64, gcc 13.3 Release (`-O3 -DNDEBUG`, no `-march`), Godot 4.3 stable headless

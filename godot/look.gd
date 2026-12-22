@@ -78,16 +78,29 @@ const QUALITY := {
 # Per-fabric look (ids from materials/fabrics.json). pattern: 0 plain, 1 twill, 2 satin, 3 knit, 4 nap, 5 smooth.
 # freq: weave cycles per metre of pattern (u,v); amp: weave height in metres; rough/spec: surface gloss;
 # sheen: grazing-angle light (fibre fuzz); back: light passing through the thin cloth from behind.
+# hem: width of the turned hem (m, 0 = a raw or rolled edge); stitch: brightness of the thread against the cloth (1 = same);
+# thread: colour of a contrast thread (its alpha: how much it covers); fell: distance of the stitch line beside a seam (m, 0 =
+# none); crease: width of the fine creases where the cloth is compressed (m; stiff cloth creases wide, light cloth fine) and
+# crease_k their strength; slub: uneven yarn (0-1); weft: colour of the cross yarns relative to the cloth (denim's white weft).
 const FABRIC_LOOK := {
-	"cotton_poplin": {"pattern": 0, "freq": 350.0, "amp": 0.00010, "rough": 0.70, "spec": 0.22, "sheen": 0.30, "back": 0.15},
-	"denim_12oz": {"pattern": 1, "freq": 170.0, "amp": 0.00022, "rough": 0.80, "spec": 0.12, "sheen": 0.20, "back": 0.05},
-	"linen_medium": {"pattern": 0, "freq": 240.0, "amp": 0.00016, "rough": 0.85, "spec": 0.10, "sheen": 0.20, "back": 0.20},
-	"wool_suiting": {"pattern": 4, "freq": 200.0, "amp": 0.00012, "rough": 0.90, "spec": 0.08, "sheen": 0.45, "back": 0.12},
-	"silk_charmeuse": {"pattern": 2, "freq": 500.0, "amp": 0.00001, "rough": 0.30, "spec": 0.60, "sheen": 0.20, "back": 0.35},
-	"polyester_chiffon": {"pattern": 0, "freq": 400.0, "amp": 0.00001, "rough": 0.50, "spec": 0.30, "sheen": 0.10, "back": 0.45},
-	"canvas_heavy": {"pattern": 0, "freq": 220.0, "amp": 0.00025, "rough": 0.90, "spec": 0.05, "sheen": 0.15, "back": 0.04},
-	"cotton_jersey": {"pattern": 3, "freq": 200.0, "amp": 0.00014, "rough": 0.80, "spec": 0.10, "sheen": 0.35, "back": 0.10},
-	"lambskin_leather": {"pattern": 5, "freq": 60.0, "amp": 0.00002, "rough": 0.40, "spec": 0.45, "sheen": 0.10, "back": 0.00},
+	"cotton_poplin": {"pattern": 0, "freq": 350.0, "amp": 0.00010, "rough": 0.70, "spec": 0.22, "sheen": 0.30, "back": 0.15,
+		"hem": 0.010, "stitch": 1.18, "fell": 0.0, "crease": 0.011, "crease_k": 1.0, "slub": 0.12},
+	"denim_12oz": {"pattern": 1, "freq": 420.0, "amp": 0.00010, "rough": 0.80, "spec": 0.12, "sheen": 0.20, "back": 0.05,
+		"hem": 0.020, "stitch": 1.0, "thread": Color(0.80, 0.52, 0.20, 0.9), "fell": 0.006, "crease": 0.022, "crease_k": 0.7, "slub": 0.45, "weft": 0.55},
+	"linen_medium": {"pattern": 0, "freq": 240.0, "amp": 0.00016, "rough": 0.85, "spec": 0.10, "sheen": 0.20, "back": 0.20,
+		"hem": 0.018, "stitch": 1.12, "fell": 0.0, "crease": 0.014, "crease_k": 1.5, "slub": 0.6},
+	"wool_suiting": {"pattern": 4, "freq": 200.0, "amp": 0.00012, "rough": 0.90, "spec": 0.08, "sheen": 0.45, "back": 0.12,
+		"hem": 0.035, "stitch": 1.0, "fell": 0.0, "crease": 0.020, "crease_k": 0.4, "slub": 0.25},
+	"silk_charmeuse": {"pattern": 2, "freq": 500.0, "amp": 0.00001, "rough": 0.30, "spec": 0.60, "sheen": 0.20, "back": 0.35,
+		"hem": 0.005, "stitch": 1.08, "fell": 0.0, "crease": 0.010, "crease_k": 0.7, "slub": 0.0},
+	"polyester_chiffon": {"pattern": 0, "freq": 400.0, "amp": 0.00001, "rough": 0.50, "spec": 0.30, "sheen": 0.10, "back": 0.45,
+		"hem": 0.005, "stitch": 1.05, "fell": 0.0, "crease": 0.009, "crease_k": 0.8, "slub": 0.0},
+	"canvas_heavy": {"pattern": 0, "freq": 220.0, "amp": 0.00025, "rough": 0.90, "spec": 0.05, "sheen": 0.15, "back": 0.04,
+		"hem": 0.025, "stitch": 1.25, "fell": 0.006, "crease": 0.024, "crease_k": 0.8, "slub": 0.4},
+	"cotton_jersey": {"pattern": 3, "freq": 200.0, "amp": 0.00014, "rough": 0.80, "spec": 0.10, "sheen": 0.35, "back": 0.10,
+		"hem": 0.020, "stitch": 0.86, "fell": 0.0, "crease": 0.014, "crease_k": 0.7, "slub": 0.15},
+	"lambskin_leather": {"pattern": 5, "freq": 60.0, "amp": 0.00002, "rough": 0.40, "spec": 0.45, "sheen": 0.10, "back": 0.00,
+		"hem": 0.015, "stitch": 0.75, "fell": 0.004, "crease": 0.018, "crease_k": 1.1, "slub": 0.0},
 }
 
 # ---- UI (style.css)
@@ -455,6 +468,14 @@ static func cloth_material(fabric_id: String) -> ShaderMaterial:
 	m.set_shader_parameter("spec", float(f["spec"]))
 	m.set_shader_parameter("sheen", float(f["sheen"]))
 	m.set_shader_parameter("back", float(f["back"]))
+	m.set_shader_parameter("hem_w", float(f["hem"]))
+	m.set_shader_parameter("stitch", float(f["stitch"]))
+	m.set_shader_parameter("thread", f.get("thread", Color(0, 0, 0, 0)))
+	m.set_shader_parameter("fell", float(f["fell"]))
+	m.set_shader_parameter("crease_w", float(f["crease"]))
+	m.set_shader_parameter("crease_k", float(f["crease_k"]))
+	m.set_shader_parameter("slub", float(f["slub"]))
+	m.set_shader_parameter("weft", float(f.get("weft", 0.0)))
 	return m
 
 

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "failoring/cloth.hpp"
+#include "failoring/parallel.hpp"
 
 using fl::contact::ContactPair;
 
@@ -55,6 +56,7 @@ void ClothSolver::buildBlockPattern() {
 void ClothSolver::rebuildPattern() {
     const int N = vertexCount();
     ++patternVersion_;
+    rangesFor_ = 0;
     std::vector<std::set<int>> nb(N);
     for (int i = 0; i < N; ++i) nb[i].insert(i);
     auto couple = [&](const int* idx, int n) {
@@ -115,6 +117,7 @@ void ClothSolver::rebuildPattern() {
 }
 
 void ClothSolver::bindBlockSlots() {
+    rangesFor_ = 0;
     for (TriC& c : triC_) {
         const int idx[3] = {c.i0, c.i1, c.i2};
         for (int a = 0; a < 3; ++a)
@@ -130,99 +133,194 @@ void ClothSolver::bindBlockSlots() {
     }
 }
 
-void ClothSolver::assembleEnergy(Real seamScale) {
-    std::fill(grad_.begin(), grad_.end(), Vec3(0, 0, 0));
-    for (Mat3& m : K_.val) m.setZero();
-
-    auto add = [&](int n, const int* idx, const int* slot, const Vec3* g, Real C, Real kappa) {
-        for (int a = 0; a < n; ++a) grad_[idx[a]] += g[a] * (kappa * C);
-        for (int a = 0; a < n; ++a)
-            for (int b = 0; b < n; ++b) K_.val[slot[a * n + b]].addOuter(g[a], g[b], kappa);
+void ClothSolver::buildRanges() {
+    const int N = vertexCount(), T = ThreadPool::get().threads();
+    rangesFor_ = T;
+    const int R = T <= 1 ? 1 : std::min(3 * T, std::max(1, N / 24));
+    ranges_.assign(static_cast<size_t>(R), RowRange());
+    std::vector<int> of(static_cast<size_t>(N), 0);
+    const long long total = static_cast<long long>(K_.col.size());
+    for (int i = 0; i < N; ++i) of[i] = static_cast<int>(std::min<long long>(R - 1, static_cast<long long>(K_.rowStart[i]) * R / std::max<long long>(1, total)));
+    for (int r = 0, i = 0; r < R; ++r) {
+        ranges_[r].v0 = i;
+        while (i < N && of[i] == r) ++i;
+        ranges_[r].v1 = i;
+    }
+    auto put = [&](const int* idx, int n, int e, std::vector<int> RowRange::*list) {
+        for (int a = 0; a < n; ++a) {
+            bool seen = false;
+            for (int b = 0; b < a; ++b) seen = seen || of[idx[b]] == of[idx[a]];
+            if (!seen) (ranges_[of[idx[a]]].*list).push_back(e);
+        }
     };
+    for (size_t t = 0; t < triC_.size(); ++t) { const int idx[3] = {triC_[t].i0, triC_[t].i1, triC_[t].i2}; put(idx, 3, static_cast<int>(t), &RowRange::tri); }
+    for (size_t t = 0; t < bendC_.size(); ++t) put(bendC_[t].i, 4, static_cast<int>(t), &RowRange::bend);
+    for (size_t t = 0; t < seamC_.size(); ++t) { const int idx[3] = {seamC_[t].a, seamC_[t].b0, seamC_[t].b1}; put(idx, 3, static_cast<int>(t), &RowRange::seam); }
+}
 
+void ClothSolver::assembleEnergy(Real seamScale) {
+    if (rangesFor_ != ThreadPool::get().threads()) buildRanges();
     // Tension stiffness: the exact Hessian of 1/2 kappa C^2 with C = |w| - 1 also has the term
     // kappa C / |w| * beta_a beta_b (I - n n^T), positive semi-definite while the yarn direction is stretched
     // (C > 0) and indefinite-making under compression, where it stays dropped (Gauss-Newton). Without it a taut
     // waistline or seam corner has no stiffness across the yarn in the Newton model: each step pulls such vertices
     // centimetres sideways, the line search cuts the step for everyone, and a wedged ring creeps down the body.
     const bool tension = p_.hessianAuto ? autoTension_ : p_.tensionStiffness;
-    auto addTension = [&](const int* slot, const Real* beta, const Vec3& nrm, Real s) {
-        for (int a = 0; a < 3; ++a)
-            for (int b = 0; b < 3; ++b) {
-                const Real f = s * beta[a] * beta[b];
-                Mat3& B = K_.val[slot[a * 3 + b]];
-                B.addDiag(f);
-                B.addOuter(nrm, nrm, -f);
+    const bool air = air_.size() == triC_.size();
+    auto rows = [&](const RowRange& R) {
+        const int lo = R.v0, hi = R.v1;
+        std::fill(grad_.begin() + lo, grad_.begin() + hi, Vec3(0, 0, 0));
+        for (int k = K_.rowStart[lo]; k < K_.rowStart[hi]; ++k) K_.val[k].setZero();
+        auto mine = [&](int v) { return v >= lo && v < hi; };
+        auto add = [&](int n, const int* idx, const int* slot, const Vec3* g, Real C, Real kappa) {
+            for (int a = 0; a < n; ++a) {
+                if (!mine(idx[a])) continue;
+                grad_[idx[a]] += g[a] * (kappa * C);
+                for (int b = 0; b < n; ++b) K_.val[slot[a * n + b]].addOuter(g[a], g[b], kappa);
             }
+        };
+        auto addTension = [&](const int* idx, const int* slot, const Real* beta, const Vec3& nrm, Real s) {
+            for (int a = 0; a < 3; ++a) {
+                if (!mine(idx[a])) continue;
+                for (int b = 0; b < 3; ++b) {
+                    const Real f = s * beta[a] * beta[b];
+                    Mat3& B = K_.val[slot[a * 3 + b]];
+                    B.addDiag(f);
+                    B.addOuter(nrm, nrm, -f);
+                }
+            }
+        };
+        for (const int t : R.tri) {
+            const TriC& c = triC_[t];
+            const int idx[3] = {c.i0, c.i1, c.i2};
+            const Vec3 &x0 = x_[c.i0], &x1 = x_[c.i1], &x2 = x_[c.i2];
+            const Vec3 d1 = x1 - x0, d2 = x2 - x0;
+            const Vec3 wu = d1 * c.a + d2 * c.c;
+            const Vec3 wv = d1 * c.b + d2 * c.d;
+            const Real lu = length(wu), lv = length(wv);
+            if (lu > 1e-12) {
+                const Vec3 nu = wu / lu;
+                const Vec3 g[3] = {-(nu * c.a + nu * c.c), nu * c.a, nu * c.c};
+                const Real C = lu - 1;
+                add(3, idx, c.slot, g, C, (C < 0 ? c.comp : 1.0) / c.alphaU);
+                if (tension && C > 0) { const Real beta[3] = {-(c.a + c.c), c.a, c.c}; addTension(idx, c.slot, beta, nu, C / (c.alphaU * lu)); }
+            }
+            if (lv > 1e-12) {
+                const Vec3 nv = wv / lv;
+                const Vec3 g[3] = {-(nv * c.b + nv * c.d), nv * c.b, nv * c.d};
+                const Real C = lv - 1;
+                add(3, idx, c.slot, g, C, (C < 0 ? c.comp : 1.0) / c.alphaV);
+                if (tension && C > 0) { const Real beta[3] = {-(c.b + c.d), c.b, c.d}; addTension(idx, c.slot, beta, nv, C / (c.alphaV * lv)); }
+            }
+            {
+                const Vec3 g1 = wv * c.a + wu * c.b;
+                const Vec3 g2 = wv * c.c + wu * c.d;
+                const Vec3 g[3] = {-(g1 + g2), g1, g2};
+                add(3, idx, c.slot, g, dot(wu, wv), 1.0 / c.alphaS);
+            }
+            if (air && air_[t].k > 0) {  // 1/2 k (n . x_mean - d0)^2, see cloth_air.cpp
+                const AirC& w = air_[t];
+                const Vec3 g3 = w.n * (1.0 / 3.0);
+                const Vec3 g[3] = {g3, g3, g3};
+                add(3, idx, c.slot, g, dot(g3, x0 + x1 + x2) - w.d0, w.k);
+            }
+        }
+        for (const int t : R.bend) {
+            const BendC& b = bendC_[t];
+            Vec3 g[4];
+            const Real theta = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], g);
+            if (theta < 0) continue;
+            add(4, b.i, b.slot, g, theta, 1.0 / b.alpha);
+        }
+        for (const int t : R.seam) {
+            const SeamC& s = seamC_[t];
+            const Vec3 target = x_[s.b0] * (1 - s.t) + x_[s.b1] * s.t;
+            const Vec3 d = x_[s.a] - target;
+            const Real k = seamScale / s.alpha;
+            // energy 0.5*k*|d|^2 is exactly quadratic: gradient k*d*w_a, Hessian k*w_a*w_b*I (no rank-1 approximation)
+            const Real w[3] = {1.0, -(1 - s.t), -s.t};
+            const int idx[3] = {s.a, s.b0, s.b1};
+            if (seamTaken_ >= 0) {  // still closing: 1/2 k max(0, |d| - L)^2, with the positive part of its exact Hessian
+                const Real L = std::max(Real(0), s.gap0 - seamTaken_), l = length(d);
+                if (l <= L || l < 1e-9) continue;
+                const Vec3 n = d / l;
+                const Real side = k * (1 - L / l);
+                for (int a = 0; a < 3; ++a) {
+                    if (!mine(idx[a])) continue;
+                    grad_[idx[a]] += n * (k * (l - L) * w[a]);
+                    for (int b = 0; b < 3; ++b) {
+                        Mat3& B = K_.val[s.slot[a * 3 + b]];
+                        B.addDiag(side * w[a] * w[b]);
+                        B.addOuter(n, n, (k - side) * w[a] * w[b]);
+                    }
+                }
+                continue;
+            }
+            for (int a = 0; a < 3; ++a) {
+                if (!mine(idx[a])) continue;
+                grad_[idx[a]] += d * (k * w[a]);
+                for (int b = 0; b < 3; ++b) K_.val[s.slot[a * 3 + b]].addDiag(k * w[a] * w[b]);
+            }
+        }
     };
-    for (const TriC& c : triC_) {
-        const int idx[3] = {c.i0, c.i1, c.i2};
-        const Vec3 &x0 = x_[c.i0], &x1 = x_[c.i1], &x2 = x_[c.i2];
-        const Vec3 d1 = x1 - x0, d2 = x2 - x0;
-        const Vec3 wu = d1 * c.a + d2 * c.c;
-        const Vec3 wv = d1 * c.b + d2 * c.d;
-        const Real lu = length(wu), lv = length(wv);
-        if (lu > 1e-12) {
-            const Vec3 nu = wu / lu;
-            const Vec3 g[3] = {-(nu * c.a + nu * c.c), nu * c.a, nu * c.c};
-            const Real C = lu - 1;
-            add(3, idx, c.slot, g, C, (C < 0 ? c.comp : 1.0) / c.alphaU);
-            if (tension && C > 0) { const Real beta[3] = {-(c.a + c.c), c.a, c.c}; addTension(c.slot, beta, nu, C / (c.alphaU * lu)); }
-        }
-        if (lv > 1e-12) {
-            const Vec3 nv = wv / lv;
-            const Vec3 g[3] = {-(nv * c.b + nv * c.d), nv * c.b, nv * c.d};
-            const Real C = lv - 1;
-            add(3, idx, c.slot, g, C, (C < 0 ? c.comp : 1.0) / c.alphaV);
-            if (tension && C > 0) { const Real beta[3] = {-(c.b + c.d), c.b, c.d}; addTension(c.slot, beta, nv, C / (c.alphaV * lv)); }
-        }
-        {
-            const Vec3 g1 = wv * c.a + wu * c.b;
-            const Vec3 g2 = wv * c.c + wu * c.d;
-            const Vec3 g[3] = {-(g1 + g2), g1, g2};
-            add(3, idx, c.slot, g, dot(wu, wv), 1.0 / c.alphaS);
-        }
-    }
-    for (const BendC& b : bendC_) {
-        Vec3 g[4];
-        const Real theta = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], g);
-        if (theta < 0) continue;
-        add(4, b.i, b.slot, g, theta, 1.0 / b.alpha);
-    }
-    for (const SeamC& s : seamC_) {
-        const Vec3 target = x_[s.b0] * (1 - s.t) + x_[s.b1] * s.t;
-        const Vec3 d = x_[s.a] - target;
-        const Real k = seamScale / s.alpha;
-        // energy 0.5*k*|d|^2 is exactly quadratic: gradient k*d*w_a, Hessian k*w_a*w_b*I (no rank-1 approximation)
-        const Real w[3] = {1.0, -(1 - s.t), -s.t};
-        const int idx[3] = {s.a, s.b0, s.b1};
-        for (int a = 0; a < 3; ++a) {
-            grad_[idx[a]] += d * (k * w[a]);
-            for (int b = 0; b < 3; ++b) K_.val[s.slot[a * 3 + b]].addDiag(k * w[a] * w[b]);
-        }
-    }
+    ThreadPool::get().parallelFor(static_cast<int>(ranges_.size()), 1, [&](int r0, int r1) { for (int r = r0; r < r1; ++r) rows(ranges_[r]); });
 }
 
+namespace {
+// Sum of fn(begin, end) over fixed chunks, added up in order: the same bits for any number of threads.
+template <class F>
+Real chunkSum(size_t n, const F& fn) {
+    constexpr size_t G = 256;
+    const size_t m = (n + G - 1) / G;
+    if (m == 0) return 0;
+    Real small[64];
+    std::vector<Real> large;
+    Real* part = small;
+    if (m > 64) { large.resize(m); part = large.data(); }
+    ThreadPool::get().parallelFor(static_cast<int>(m), 2, [&](int c0, int c1) {
+        for (int c = c0; c < c1; ++c) part[c] = fn(static_cast<size_t>(c) * G, std::min(n, (static_cast<size_t>(c) + 1) * G));
+    });
+    Real s = 0;
+    for (size_t c = 0; c < m; ++c) s += part[c];
+    return s;
+}
+}  // namespace
+
 Real ClothSolver::variationalEnergy(Real invH2, Real seamScale) const {
-    const int N = vertexCount();
-    Real E = 0;
-    for (int i = 0; i < N; ++i)
-        if (w_[i] != 0) E += 0.5 * mass_[i] * invH2 * length2(x_[i] - xTilde_[i]);
-    for (const TriC& c : triC_) {
-        const Vec3 d1 = x_[c.i1] - x_[c.i0], d2 = x_[c.i2] - x_[c.i0];
-        const Vec3 wu = d1 * c.a + d2 * c.c, wv = d1 * c.b + d2 * c.d;
-        const Real Cu = length(wu) - 1, Cv = length(wv) - 1, Cs = dot(wu, wv);
-        E += 0.5 * (Cu < 0 ? c.comp : 1.0) / c.alphaU * Cu * Cu;
-        E += 0.5 * (Cv < 0 ? c.comp : 1.0) / c.alphaV * Cv * Cv;
-        E += 0.5 / c.alphaS * Cs * Cs;
-    }
-    for (const BendC& b : bendC_) {
-        const Real th = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], nullptr);
-        if (th >= 0) E += 0.5 / b.alpha * th * th;
-    }
+    const bool air = air_.size() == triC_.size();
+    Real E = chunkSum(x_.size(), [&](size_t b, size_t e) {
+        Real E = 0;
+        for (size_t i = b; i < e; ++i)
+            if (w_[i] != 0) E += 0.5 * mass_[i] * invH2 * length2(x_[i] - xTilde_[i]);
+        return E;
+    });
+    E += chunkSum(triC_.size(), [&](size_t b, size_t e) {
+        Real E = 0;
+        for (size_t t = b; t < e; ++t) {
+            const TriC& c = triC_[t];
+            const Vec3 d1 = x_[c.i1] - x_[c.i0], d2 = x_[c.i2] - x_[c.i0];
+            const Vec3 wu = d1 * c.a + d2 * c.c, wv = d1 * c.b + d2 * c.d;
+            const Real Cu = length(wu) - 1, Cv = length(wv) - 1, Cs = dot(wu, wv);
+            E += 0.5 * (Cu < 0 ? c.comp : 1.0) / c.alphaU * Cu * Cu;
+            E += 0.5 * (Cv < 0 ? c.comp : 1.0) / c.alphaV * Cv * Cv;
+            E += 0.5 / c.alphaS * Cs * Cs;
+            if (air) E += airEnergy(t);
+        }
+        return E;
+    });
+    E += chunkSum(bendC_.size(), [&](size_t b0, size_t e) {
+        Real E = 0;
+        for (size_t t = b0; t < e; ++t) {
+            const BendC& b = bendC_[t];
+            const Real th = detail::hingeAngle(x_[b.i[0]], x_[b.i[1]], x_[b.i[2]], x_[b.i[3]], nullptr);
+            if (th >= 0) E += 0.5 / b.alpha * th * th;
+        }
+        return E;
+    });
     for (const SeamC& s : seamC_) {
         const Vec3 d = x_[s.a] - (x_[s.b0] * (1 - s.t) + x_[s.b1] * s.t);
-        E += 0.5 * seamScale / s.alpha * length2(d);
+        const Real l = seamTaken_ >= 0 ? std::max(Real(0), length(d) - std::max(Real(0), s.gap0 - seamTaken_)) : length(d);
+        E += 0.5 * seamScale / s.alpha * l * l;
     }
     return E;
 }
@@ -343,6 +441,39 @@ int ClothSolver::solveLinear(Real h2inv, const std::vector<Vec3>& b, std::vector
 // for the filters (pins and body contacts) so the factor is a valid preconditioner for the filtered system.
 bool ClothSolver::refactor(Real h2inv) {
     const int N = vertexCount();
+    if (factorSingle_) {
+        // The filtered system itself, F (M/h^2 + K) F plus a diagonal in the directions F removes: no 1e5 penalties, which
+        // would cost a single-precision factor most of its digits.
+        ThreadPool::get().parallelFor(N, 128, [&](int i0, int i1) {
+            for (int i = i0; i < i1; ++i) {
+                const bool fi = w_[i] == 0 || (contactActive_[i] && !alOn_);
+                for (int k = K_.rowStart[i]; k < K_.rowStart[i + 1]; ++k) {
+                    const int j = K_.col[k];
+                    Mat3 B = K_.val[k];
+                    if (j == i) B.addDiag(mass_[i] * h2inv);
+                    const Real tr = (B.m[0] + B.m[4] + B.m[8]) / 3.0;
+                    auto mul = [](const Mat3& A, const Mat3& C) {
+                        Mat3 R;
+                        for (int a = 0; a < 3; ++a)
+                            for (int b = 0; b < 3; ++b) R.m[3 * a + b] = A.m[3 * a] * C.m[b] + A.m[3 * a + 1] * C.m[3 + b] + A.m[3 * a + 2] * C.m[6 + b];
+                        return R;
+                    };
+                    if (fi) B = mul(filt_[i], B);
+                    if (w_[j] == 0 || (contactActive_[j] && !alOn_)) B = mul(B, filt_[j]);
+                    if (j == i && fi) {
+                        B.addDiag(tr);
+                        for (int a = 0; a < 9; ++a) B.m[a] -= tr * filt_[i].m[a];
+                    }
+                    const int off = 3 * (k - K_.rowStart[i]);
+                    for (int a = 0; a < 3; ++a)
+                        for (int b = 0; b < 3; ++b) sVal_[sRowStart_[3 * i + a] + off + b] = B.m[3 * a + b];
+                }
+            }
+        });
+        ++factorizations_;
+        if (chol_.factorSingle(sVal_)) return true;
+        factorSingle_ = false;  // too ill-conditioned for single precision: this solve in double
+    }
     for (int i = 0; i < N; ++i) {
         for (int k = K_.rowStart[i]; k < K_.rowStart[i + 1]; ++k) {
             const Mat3& B = K_.val[k];
@@ -375,6 +506,7 @@ bool ClothSolver::refactor(Real h2inv) {
 
 int ClothSolver::solveDirect(Real h2inv, const std::vector<Vec3>& rhs, std::vector<Vec3>& dx, bool doRefactor) {
     const int N = vertexCount();
+    factorSingle_ = p_.singlePrecision && !staticSolve_;
     if (doRefactor && !refactor(h2inv)) return -1;
     for (int i = 0; i < N; ++i) {
         const Vec3 r = filt_[i] * rhs[i];
@@ -382,11 +514,33 @@ int ClothSolver::solveDirect(Real h2inv, const std::vector<Vec3>& rhs, std::vect
     }
     chol_.solve(sRhs_, sSol_);
     for (int i = 0; i < N; ++i) dx[i] = filt_[i] * Vec3(sSol_[3 * i], sSol_[3 * i + 1], sSol_[3 * i + 2]);
+    // Correct the single-precision solution with its residual in double precision, down to 1e-8 of the right-hand side (at
+    // 1e-6 the ring of test_wedge keeps up to 5x the motion it settles to in double precision). A round is one matrix
+    // product and one pair of triangular solves, cheap next to the factorisation.
+    for (int round = 0; factorSingle_ && round < 3; ++round) {
+        ThreadPool::get().parallelFor(N, 128, [&](int i0, int i1) {
+            for (int i = i0; i < i1; ++i) {
+                Vec3 s = rhs[i] - dx[i] * (mass_[i] * h2inv);
+                for (int k = K_.rowStart[i]; k < K_.rowStart[i + 1]; ++k) s -= K_.val[k] * dx[K_.col[k]];
+                s = filt_[i] * s;
+                sRhs_[3 * i] = s.x; sRhs_[3 * i + 1] = s.y; sRhs_[3 * i + 2] = s.z;
+            }
+        });
+        Real rr = 0, bb = 0;
+        for (int i = 0; i < N; ++i) {
+            rr += sRhs_[3 * i] * sRhs_[3 * i] + sRhs_[3 * i + 1] * sRhs_[3 * i + 1] + sRhs_[3 * i + 2] * sRhs_[3 * i + 2];
+            bb += length2(filt_[i] * rhs[i]);
+        }
+        if (rr <= 1e-16 * bb) break;
+        chol_.solve(sRhs_, sSol_);
+        for (int i = 0; i < N; ++i) dx[i] += filt_[i] * Vec3(sSol_[3 * i], sSol_[3 * i + 1], sSol_[3 * i + 2]);
+    }
     return 0;
 }
 
 // PCG on the exact current matrix, preconditioned by a Cholesky factor that may be several solves old.
 int ClothSolver::solveCholPcg(Real h2inv, const std::vector<Vec3>& rhs, std::vector<Vec3>& dx) {
+    factorSingle_ = false;  // the factor must stay a preconditioner for systems with other filters: the penalty form
     if (!cholValid_ || cholAge_ >= p_.cholMaxAge) {
         if (!refactor(h2inv)) { cholValid_ = false; return -1; }
         cholValid_ = true;
@@ -415,7 +569,14 @@ void ClothSolver::stepImplicit() {
     const Real h = p_.dt / S;
     const Real invH2 = 1.0 / (h * h);
     const int N = vertexCount();
-    const Real seamScale = p_.seamRampFrames > 0 ? std::min(Real(1), std::max(Real(0.02), (frame_ + 1.0) / p_.seamRampFrames)) : Real(1);
+    const bool closing = p_.seamCloseFrames > 0;
+    const Real seamScale = p_.seamRampFrames > 0 && !closing ? std::min(Real(1), std::max(Real(0.02), (frame_ + 1.0) / p_.seamRampFrames)) : Real(1);
+    if (closing && frame_ == 0) seamGapMax_ = 0;
+    if (closing && frame_ == 0)
+        for (SeamC& s : seamC_) {
+            s.gap0 = length(x_[s.a] - (x_[s.b0] * (1 - s.t) + x_[s.b1] * s.t));
+            seamGapMax_ = std::max(seamGapMax_, s.gap0);
+        }
 
     const bool skin = skinOn() && collider_;
     if (rigidForce_.size() != static_cast<size_t>(N)) { rigidForce_.assign(N, 0.0); skinK_.assign(N, 0.0); skinPhi_.assign(N, 1e30); }
@@ -436,9 +597,15 @@ void ClothSolver::stepImplicit() {
     // K2 contact multipliers (cloth_contact_al.cpp): replace the projection + hold for the body when on
     const bool al = p_.contactAL && collider_ && !skin && !barrier;
     alOn_ = al;
+    const bool edges = p_.edgeContact > 0 && collider_;
     if (al && alLambda_.size() != static_cast<size_t>(N)) { alLambda_.assign(N, 0.0); alRho_.assign(N, 1.0); }
 
     for (int s = 0; s < S; ++s) {
+        {   // every seam link is drawn in at the same speed, so a seam closes from where its edges meet towards where they are
+            // far apart, like a zipper, and leads the far end round the body instead of through it (eased in and out)
+            const Real u = closing ? std::min(Real(1), (frame_ + (s + 1.0) / S) / p_.seamCloseFrames) : Real(1);
+            seamTaken_ = u >= 1 ? Real(-1) : seamGapMax_ * 0.5 * (1 - std::cos(kPi * u));
+        }
         if (skin) updateSkinAreas();
         for (int i = 0; i < N; ++i) {
             xPrev_[i] = x_[i];
@@ -451,6 +618,7 @@ void ClothSolver::stepImplicit() {
         if (al)
             for (int i = 0; i < N; ++i) alRho_[i] = p_.contactALStiffness * std::max(mass_[i], Real(1e-12)) * invH2;
         const bool friction = p_.bodyFrictionMode == 2 && collider_;
+        airLag(h);
         if (friction) frictionLag(skin);  // normal forces and normals of the end of the previous substep
         // barrier mode: the predictor (initial guess) is itself a motion and must not cross a surface
         if (barrier && ccdMove(xTilde_) < 1) ++bstats_.initialGuessLimited;
@@ -477,10 +645,10 @@ void ClothSolver::stepImplicit() {
             // Contact inside the solve: lift penetrating vertices onto the body surface first ...
             bool lifted = false;
             if (barrier) xLift_ = x_;
-            for (int i = 0; i < N; ++i) {
+            auto lift = [&](int i) {
                 contactPhi_[i] = 1e30;
                 if (skin) { skinK_[i] = 0; skinPhi_[i] = 1e30; }
-                if (!collider_ || w_[i] == 0) continue;
+                if (!collider_ || w_[i] == 0) return;
                 Vec3 nrm;
                 Real phi = collider_->eval(x_[i], nrm) - radius_[i];
                 Real lim = 0;  // K1: depth of the soft layer here (0 = rigid); the rigid stop sits `lim` below the surface
@@ -498,7 +666,9 @@ void ClothSolver::stepImplicit() {
                 contactN_[i] = nrm;
                 contactPhi_[i] = phiR;
                 if (skin) skinPhi_[i] = phi;
-            }
+            };
+            if (diag || barrier) for (int i = 0; i < N; ++i) lift(i);  // these count and flag as they go
+            else ThreadPool::get().parallelFor(N, 64, [&](int b, int e) { for (int i = b; i < e; ++i) lift(i); });
             if (barrier) {
                 if (lifted) ccdMove(xLift_);  // a lift that would cross a cloth surface is cut short (stays held by the filter)
                 barrierUpdateSet();
@@ -507,6 +677,7 @@ void ClothSolver::stepImplicit() {
             if (skin) assembleSkin();
             if (barrier) barrierAddToSystem();
             if (friction) assembleFriction(h, skin);
+            if (edges) { edgeContactCandidates(); edgeContactAssemble(); }
             if (al) alAssemble();
             for (int i = 0; i < N; ++i)
                 rhs_[i] = w_[i] == 0 ? Vec3(0, 0, 0) : -((x_[i] - xTilde_[i]) * (mass_[i] * invH2) + grad_[i]);
@@ -569,29 +740,32 @@ void ClothSolver::stepImplicit() {
                 for (int i = 0; i < N; ++i)
                     if (skinK_[i] > 0 && skinPhi_[i] < 0) E0 += 0.5 * skinK_[i] * skinPhi_[i] * skinPhi_[i];
             if (friction) E0 += frictionEnergy(h);
+            if (edges) E0 += edgeContactNarrow(lastDx);
             if (al) E0 += alEnergy();
             bool accepted = false;
             for (int ls = 0; ls < (barrier ? 30 : 10); ++ls) {
                 Real Eskin = 0;
                 bool projected = false;
-                for (int i = 0; i < N; ++i) {
+                auto trial = [&](int i) {
                     x_[i] = xBackup_[i] + dx_[i] * step;
                     if (collider_ && w_[i] != 0 && !al) {  // projected line search: evaluate the energy on the feasible side of the body
                         Vec3 nrm;
                         Real phi = collider_->eval(x_[i], nrm) - radius_[i];
                         const Real lim = (skin && skinK_[i] > 0) ? p_.skinMaxDepth : Real(0);
                         const Real phiR = phi + lim;
-                        if (phiR < 0) { x_[i] -= nrm * phiR; phi = -lim; projected = true; }
+                        if (phiR < 0) { x_[i] -= nrm * phiR; phi = -lim; if (barrier) projected = true; }
                         if (lim > 0 && phi < 0) Eskin += 0.5 * skinK_[i] * phi * phi;
                     }
-                }
+                };
+                if (skin || barrier) for (int i = 0; i < N; ++i) trial(i);
+                else ThreadPool::get().parallelFor(N, 64, [&](int b, int e) { for (int i = b; i < e; ++i) trial(i); });
                 if (barrier && projected) {
                     // the projection bends the straight path: check the actual motion xBackup -> trial again
                     std::vector<ContactPair> sw;
                     if (barrierMaxStep(xBackup_, x_, sw) < 1) { ++bstats_.trialRejects; step *= 0.5; continue; }
                 }
                 const Real E1 = variationalEnergy(invH2, seamScale) + Eskin + (barrier ? barrierEnergy(x_, bSwept_) : 0) +
-                                (friction ? frictionEnergy(h) : 0) + (al ? alEnergy() : 0);
+                                (friction ? frictionEnergy(h) : 0) + (al ? alEnergy() : 0) + (edges ? edgeContactEnergy() : 0);
                 if (std::isfinite(E1) && E1 <= E0) { accepted = true; break; }
                 step *= 0.5;
             }
@@ -751,6 +925,8 @@ void ClothSolver::stepImplicit() {
             if (sp > 50.0) v_[i] *= 50.0 / sp;
         }
     }
+    seamTaken_ = -1;
+    air_.clear();  // the static solve and potentialEnergy() know no air
     ++frame_;
 }
 

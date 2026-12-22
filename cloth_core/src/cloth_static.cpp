@@ -52,6 +52,7 @@ ClothSolver::StaticNewton ClothSolver::staticNewton(Real alpha, Real lam, int ma
                                                     Real maxStepCap) {
     const int N = vertexCount();
     StaticNewton out;
+    struct Flag { bool& f; explicit Flag(bool& x) : f(x) { f = true; } ~Flag() { f = false; } } inStatic(staticSolve_);  // double precision
     const Real tiny = 1e-3;  // matrix-only floor on alpha when alpha = 0: keeps the factorisation definite, not in the gradient
     for (int n = 0; n < maxIt; ++n) {
         // contact: lift penetrating vertices onto the surface, remember normals (as in stepImplicit)

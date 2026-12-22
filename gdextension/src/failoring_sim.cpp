@@ -1,8 +1,11 @@
 #include "failoring_sim.h"
+
+#include "failoring/parallel.hpp"
 #include "gpu_cg.h"
 
 #include <algorithm>
 #include <cmath>
+#include <thread>
 #include <cstring>
 #include <exception>
 #include <unordered_map>
@@ -82,6 +85,8 @@ void FailoringSim::resetSolver() {
     solver_->setCollider(active_);
     attachGpu();
     panelEdges_.clear();
+    sewnEdges_.clear();
+    panelLayer_.clear();
     warnings_ = 0;
     panelUV_.clear();
     dispEdges_.clear();
@@ -225,12 +230,20 @@ bool FailoringSim::add_seam(int a, int ea, int b, int eb, bool reverse) {
         return false;
     }
     try {
+        sewnEdges_.insert({a, ea});
+        sewnEdges_.insert({b, eb});
         solver_->addSeam(a, ea, b, eb, reverse);
     } catch (const std::exception& e) {
         UtilityFunctions::push_error("FailoringSim: add_seam: ", String(e.what()), " (begin() starts a new simulation)");
         return false;
     }
     return true;
+}
+
+void FailoringSim::set_panel_layer(int panel, int layer) {
+    if (!validPanel(panel, "set_panel_layer")) return;
+    if (panelLayer_.size() <= static_cast<size_t>(panel)) panelLayer_.resize(static_cast<size_t>(panel) + 1, 0);
+    panelLayer_[static_cast<size_t>(panel)] = std::max(0, layer);
 }
 
 void FailoringSim::pin_vertex(int v, bool pinned) {
@@ -522,9 +535,20 @@ real_t FailoringSim::set_body_mesh(const PackedVector3Array& vertices, const Pac
 }
 
 // Bakes the body grid of the given vertices (the same call on the main thread or on a background thread).
-static std::shared_ptr<fl::SdfGrid> bakeBody(const std::vector<fl::Vec3>& verts, const std::vector<std::array<int, 3>>& tris, fl::Real h) {
+// cloth: its bounding box when the bake is asked for; the fine level covers that plus what the cloth can move in a frame.
+static std::shared_ptr<fl::SdfGrid> bakeBody(const std::vector<fl::Vec3>& verts, const std::vector<std::array<int, 3>>& tris, fl::Real h,
+                                             const std::pair<fl::Vec3, fl::Vec3>& cloth) {
     fl::SdfGridParams p;
     p.h = h;
+    const int hc = static_cast<int>(std::thread::hardware_concurrency());
+    p.threads = std::max(1, std::min(6, hc / 2));
+    p.slabs = p.threads > 1 ? 6 : 1;  // the slabs' halos cost a fifth more work: only worth it on several cores
+    if (cloth.first.x <= cloth.second.x) {
+        const fl::Vec3 m(0.10, 0.10, 0.10);
+        p.clip = true;
+        p.clipLo = cloth.first - m;
+        p.clipHi = cloth.second + m;
+    }
     auto grid = std::make_shared<fl::SdfGrid>();
     if (!grid->bake(verts, tris, p)) return nullptr;
     return grid;
@@ -550,7 +574,7 @@ real_t FailoringSim::set_body_positions(const PackedVector3Array& vertices) {
         if (same) grid = pend->grid.get();  // waits for the background bake
         else pend->grid.wait();                             // a different pose was prefetched: discard it
     }
-    if (!grid) grid = bakeBody(next, body_.tris, body_.h);
+    if (!grid) grid = bakeBody(next, body_.tris, body_.h, clothBox());
     if (!grid) {
         UtilityFunctions::push_error("FailoringSim: set_body_positions: the body could not be baked");
         return -1;
@@ -565,12 +589,22 @@ real_t FailoringSim::set_body_positions(const PackedVector3Array& vertices) {
     return static_cast<real_t>(grid->stats().msTotal);
 }
 
+std::pair<fl::Vec3, fl::Vec3> FailoringSim::clothBox() const {
+    fl::Vec3 lo(1e9, 1e9, 1e9), hi(-1e9, -1e9, -1e9);
+    for (const fl::Vec3& p : solver_->positions()) {
+        if (!std::isfinite(p.x + p.y + p.z)) return {fl::Vec3(1, 0, 0), fl::Vec3(-1, 0, 0)};  // no box: bake everything
+        lo = fl::Vec3(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z));
+        hi = fl::Vec3(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z));
+    }
+    return {lo, hi};
+}
+
 void FailoringSim::prefetch_body_positions(const PackedVector3Array& vertices) {
     if (!body_.grid || vertices.size() != static_cast<int64_t>(body_.verts.size())) return;
     auto pend = std::make_unique<PendingBake>();
     pend->verts = toFlArray(vertices);
     // the thread owns its copies of the vertices and triangles; the solver is not touched
-    pend->grid = std::async(std::launch::async, [v = pend->verts, t = body_.tris, h = body_.h]() { return bakeBody(v, t, h); });
+    pend->grid = std::async(std::launch::async, [v = pend->verts, t = body_.tris, h = body_.h, box = clothBox()]() { return bakeBody(v, t, h, box); });
     pending_ = std::move(pend);
 }
 
@@ -657,7 +691,10 @@ void FailoringSim::setup_display() {
     cur.reserve(tris.size() * 3);
     for (const auto& t : tris) cur.insert(cur.end(), {t[0], t[1], t[2]});
     const int levels = std::max(1, std::min(dispLevels_, 3));
+    dispLevelTris_.clear();
+    dispLevelEdges_.assign(1, 0);
     for (int lv = 0; lv < levels; ++lv) {
+        dispLevelTris_.push_back(cur);
         std::vector<int> next;
         next.reserve(cur.size() * 4);
         for (size_t i = 0; i + 2 < cur.size(); i += 3) {
@@ -666,9 +703,137 @@ void FailoringSim::setup_display() {
             next.insert(next.end(), {a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca});
         }
         cur.swap(next);
+        dispLevelEdges_.push_back(static_cast<int>(dispEdges_.size() / 2));
     }
     dispTris_.swap(cur);
     dispVertexCount_ = static_cast<int>(n);
+    setupEdgeData();
+}
+
+// Where the hems and seams run, per display vertex, in the flat pattern: the shader draws the turned hem with its
+// stitching and the seam line from this, and the normals of the two sides of a seam are blended with it.
+void FailoringSim::setupEdgeData() {
+    const size_t n = static_cast<size_t>(solver_->vertexCount()), ne = dispEdges_.size() / 2, nd = n + ne;
+    const std::vector<fl::Vec2>& uv = solver_->restUV();
+    std::vector<fl::Vec2> U(nd);
+    std::vector<int> panel(nd, 0);
+    for (int p = 0; p < solver_->panelCount(); ++p)
+        for (int k = 0; k < solver_->vertexCountOfPanel(p); ++k) panel[static_cast<size_t>(solver_->firstVertex(p) + k)] = p;
+    for (size_t i = 0; i < n; ++i) U[i] = uv[i];
+    for (size_t e = 0; e < ne; ++e) {
+        U[n + e] = (U[dispEdges_[2 * e]] + U[dispEdges_[2 * e + 1]]) * 0.5;
+        panel[n + e] = panel[dispEdges_[2 * e]];
+    }
+    // boundary edges of the cloth mesh; an outline edge is a seam when add_seam was given it, else a hem
+    std::unordered_map<int64_t, int> cnt;
+    auto key = [](int a, int b) { return a < b ? (int64_t(a) << 32) | b : (int64_t(b) << 32) | a; };
+    for (const auto& t : solver_->triangles())
+        for (int k = 0; k < 3; ++k) ++cnt[key(t[k], t[(k + 1) % 3])];
+    struct Seg { fl::Vec2 a, b; double s0; };
+    std::vector<std::vector<Seg>> hem(static_cast<size_t>(solver_->panelCount())), seam(hem.size());
+    for (int p = 0; p < solver_->panelCount(); ++p) {
+        double sH = 0, sS = 0;  // running lengths along the outline, so that stitches carry on from edge to edge
+        for (int e = 0;; ++e) {
+            if (e >= (p < static_cast<int>(panelEdges_.size()) ? panelEdges_[static_cast<size_t>(p)] : 0)) break;
+            const std::vector<int>& ch = solver_->edgeChain(p, e);
+            for (size_t k = 0; k + 1 < ch.size(); ++k) {
+                const int a = ch[k], b = ch[k + 1];
+                auto it = cnt.find(key(a, b));
+                if (it == cnt.end() || it->second != 1) continue;
+                const double len = fl::length(uv[b] - uv[a]);
+                if (sewnEdges_.count({p, e})) { seam[static_cast<size_t>(p)].push_back({uv[a], uv[b], sS}); sS += len; }
+                else { hem[static_cast<size_t>(p)].push_back({uv[a], uv[b], sH}); sH += len; }
+            }
+        }
+    }
+    auto nearest = [](const std::vector<Seg>& segs, const fl::Vec2& q, float& d, float& s) {
+        double best = 1e30;
+        d = 1.0f; s = 0.0f;  // no such edge: a metre away
+        for (const Seg& g : segs) {
+            const fl::Vec2 ab = g.b - g.a;
+            const double l2 = fl::dot(ab, ab);
+            const double t = l2 > 0 ? std::min(1.0, std::max(0.0, fl::dot(q - g.a, ab) / l2)) : 0;
+            const fl::Vec2 c = g.a + ab * t - q;
+            const double dd = fl::dot(c, c);
+            if (dd < best) { best = dd; s = static_cast<float>(g.s0 + t * std::sqrt(l2)); }
+        }
+        if (best < 1e29) d = static_cast<float>(std::min(1.0, std::sqrt(best)));
+    };
+    dispEdgeData_.assign(4 * nd, 0.0f);
+    dispOnSeam_.clear();
+    for (size_t i = 0; i < nd; ++i) {
+        float* o = &dispEdgeData_[4 * i];
+        nearest(hem[static_cast<size_t>(panel[i])], U[i], o[0], o[1]);
+        nearest(seam[static_cast<size_t>(panel[i])], U[i], o[2], o[3]);
+        if (o[2] < 1e-5f) dispOnSeam_.push_back(static_cast<int>(i));
+    }
+    dispPanel_ = std::move(panel);
+}
+
+PackedFloat32Array FailoringSim::get_display_edge_data() const {
+    PackedFloat32Array out;
+    if (!displayCurrent("get_display_edge_data")) return out;
+    out.resize(static_cast<int64_t>(dispEdgeData_.size()));
+    std::copy(dispEdgeData_.begin(), dispEdgeData_.end(), out.ptrw());
+    return out;
+}
+
+namespace {
+// Unit normals of a triangle list, each face weighted by its angle at the vertex.
+void angleNormals(const std::vector<int>& tris, const std::vector<fl::Vec3>& P, size_t n, std::vector<fl::Vec3>& N) {
+    N.assign(n, fl::Vec3());
+    for (size_t t = 0; t + 2 < tris.size(); t += 3) {
+        const int v[3] = {tris[t], tris[t + 1], tris[t + 2]};
+        const fl::Vec3 fn = fl::cross(P[v[1]] - P[v[0]], P[v[2]] - P[v[0]]);
+        const fl::Real len = fl::length(fn);
+        if (len <= 1e-12) continue;
+        const fl::Vec3 u = fn / len;
+        for (int k = 0; k < 3; ++k) {
+            const fl::Vec3 a = P[v[(k + 1) % 3]] - P[v[k]], b = P[v[(k + 2) % 3]] - P[v[k]];
+            N[v[k]] += u * std::atan2(len, fl::dot(a, b));
+        }
+    }
+    for (fl::Vec3& q : N) q = fl::normalized(q);
+}
+}  // namespace
+
+// The two sides of a seam share their normals: without this every seam shows as a hard line of shading.
+// `idx`: display vertices on seams (present in P/N), blended with those of other panels within `r`.
+void FailoringSim::weldNormals(const std::vector<fl::Vec3>& P, std::vector<fl::Vec3>& N, fl::Real r) const {
+    if (dispOnSeam_.empty()) return;
+    const fl::Real inv = 1 / r;
+    std::unordered_map<int64_t, std::vector<int>> cell;
+    auto id = [&](const fl::Vec3& p, int dx, int dy, int dz) {
+        const int64_t x = static_cast<int64_t>(std::floor(p.x * inv)) + dx, y = static_cast<int64_t>(std::floor(p.y * inv)) + dy, z = static_cast<int64_t>(std::floor(p.z * inv)) + dz;
+        return (x & 0x1fffff) | ((y & 0x1fffff) << 21) | ((z & 0x1fffff) << 42);
+    };
+    for (int i : dispOnSeam_) if (static_cast<size_t>(i) < N.size() && std::isfinite(P[i].x + P[i].y + P[i].z)) cell[id(P[i], 0, 0, 0)].push_back(i);
+    std::vector<fl::Vec3> add(dispOnSeam_.size());
+    for (size_t k = 0; k < dispOnSeam_.size(); ++k) {
+        const int i = dispOnSeam_[k];
+        if (static_cast<size_t>(i) >= N.size() || !std::isfinite(P[i].x + P[i].y + P[i].z)) continue;
+        fl::Vec3 s;
+        fl::Real w = 0;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dz = -1; dz <= 1; ++dz) {
+                    auto it = cell.find(id(P[i], dx, dy, dz));
+                    if (it == cell.end()) continue;
+                    for (int j : it->second) {
+                        if (dispPanel_[j] == dispPanel_[i]) continue;
+                        const fl::Real d = fl::length(P[j] - P[i]);
+                        if (d >= r || fl::dot(N[j], N[i]) < -0.2) continue;  // facing away: a folded edge, not a seam
+                        const fl::Real q = (1 - d * inv) * (1 - d * inv);
+                        s += N[j] * q;
+                        w += q;
+                    }
+                }
+        if (w > 0) add[k] = s / w;
+    }
+    for (size_t k = 0; k < dispOnSeam_.size(); ++k) {
+        const int i = dispOnSeam_[k];
+        if (static_cast<size_t>(i) < N.size() && fl::length2(add[k]) > 0) N[i] = fl::normalized(N[i] + add[k]);
+    }
 }
 
 PackedInt32Array FailoringSim::get_display_edges() const {
@@ -707,10 +872,32 @@ PackedVector3Array FailoringSim::get_display_positions(real_t margin) const {
     std::vector<fl::Vec3> P(nd), N(nd, fl::Vec3(0, 1, 0));
     std::vector<fl::Real> phi(nd, 1e30), lift(nd, 0);
     for (size_t i = 0; i < n; ++i) P[i] = x[i];
-    // seams are soft: the two sides sit a few mm apart while walking, and skin shows through the crack. Shown closed: each
-    // sewn vertex is drawn on the point of the other side's edge it is sewn to (a shift of the seam gap, a few mm).
-    if (dispLevels_ >= 2)
-        for (const auto& s : solver_->seamLinks()) P[s.a] = x[s.b0] * (1 - s.t) + x[s.b1] * s.t;
+    // seams are soft: the two sides sit a few mm apart while walking, and skin shows through the crack. Shown closed.
+    if (dispLevels_ >= 2) {
+        if (dispSmooth_) {
+            // both sides meet in the middle
+            std::vector<fl::Vec3> to(n);
+            std::vector<fl::Real> w(n, 0);
+            for (const auto& s : solver_->seamLinks()) { to[s.a] += x[s.b0] * (1 - s.t) + x[s.b1] * s.t; w[s.a] += 1; }
+            for (size_t i = 0; i < n; ++i) if (w[i] > 0) P[i] = (x[i] + to[i] / w[i]) * 0.5;
+            // then each side runs on a little past the seam line, under or over the other (a seam allowance): the two sides
+            // have different vertices along the line, and between them a hairline would stay open
+            std::vector<fl::Vec3> away(n);
+            std::vector<fl::Vec3> nrm;
+            angleNormals(dispLevelTris_[0], P, n, nrm);
+            for (size_t t = 0; t + 2 < dispLevelTris_[0].size(); t += 3) {
+                const int v[3] = {dispLevelTris_[0][t], dispLevelTris_[0][t + 1], dispLevelTris_[0][t + 2]};
+                const fl::Vec3 c = (P[v[0]] + P[v[1]] + P[v[2]]) / 3.0;
+                for (int k : v) if (w[k] > 0) away[k] += P[k] - c;
+            }
+            for (size_t i = 0; i < n; ++i) {
+                if (w[i] <= 0) continue;
+                const fl::Vec3 a = fl::normalized(away[i] - nrm[i] * fl::dot(away[i], nrm[i]));
+                P[i] += a * 0.0025;
+            }
+        } else
+            for (const auto& s : solver_->seamLinks()) P[s.a] = x[s.b0] * (1 - s.t) + x[s.b1] * s.t;
+    }
     if (active_)
         for (size_t i = 0; i < n; ++i) phi[i] = active_->eval(P[i], N[i]);
     if (active_ && dispLevels_ >= 2)
@@ -719,10 +906,27 @@ PackedVector3Array FailoringSim::get_display_positions(real_t margin) const {
                 P[i] += N[i] * (fl::Real(margin) - phi[i]);
                 phi[i] = active_->eval(P[i], N[i]);
             }
+    // Curved midpoints (display_smooth): the cloth between two solver vertices is not a chord, it bends the way the normals
+    // at its ends say (the edge of a cubic "PN triangle", Vlachos et al. 2001). The normals come from the mesh of the level
+    // before, so folds are round and the outline of a sleeve is a curve instead of a polygon.
+    std::vector<fl::Vec3> S;
+    size_t lv = 0;
     for (size_t e = 0; e < ne; ++e) {
         const int i = dispEdges_[2 * e], j = dispEdges_[2 * e + 1];
+        if (dispSmooth_ && lv + 1 < dispLevelEdges_.size() && e == static_cast<size_t>(dispLevelEdges_[lv])) {
+            angleNormals(dispLevelTris_[lv], P, n + e, S);
+            weldNormals(P, S, 0.012);
+            ++lv;
+        }
         fl::Vec3& m = P[n + e];
         m = (P[i] + P[j]) * 0.5;
+        if (dispSmooth_) {
+            const fl::Vec3 d = P[j] - P[i];
+            fl::Vec3 bulge = (S[j] * fl::dot(d, S[j]) - S[i] * fl::dot(d, S[i])) * 0.125;
+            const fl::Real b = fl::length(bulge), cap = 0.12 * fl::length(d);  // crumpled cloth: normals there say little
+            if (b > cap) bulge *= cap / b;
+            m += bulge;
+        }
         if (!active_) continue;
         const bool closeEnds = !(phi[i] > 0.012 && phi[j] > 0.012);
         if (dispLevels_ < 2 && !closeEnds) continue;
@@ -757,10 +961,56 @@ PackedVector3Array FailoringSim::get_display_positions(real_t margin) const {
             for (int v : {a, b, c})
                 if (need > lift[v]) lift[v] = need;
         }
+    // outer garments are drawn a little further out (3 mm a layer): the solver keeps the layers apart at its vertices only,
+    // and between them the flat triangles of the inner one show through the outer
+    if (active_ && !panelLayer_.empty())
+        for (size_t i = 0; i < nd; ++i) {
+            const int p = dispPanel_[i];
+            const int layer = p < static_cast<int>(panelLayer_.size()) ? panelLayer_[static_cast<size_t>(p)] : 0;
+            if (layer <= 0) continue;
+            if (phi[i] > 1e29) phi[i] = active_->eval(P[i], N[i]);
+            if (phi[i] < 0.10) lift[i] += 0.003 * layer;
+        }
     PackedVector3Array out;
     out.resize(static_cast<int64_t>(nd));
     Vector3* o = out.ptrw();
     for (size_t i = 0; i < nd; ++i) o[i] = toGd(P[i] + N[i] * lift[i]);
+    return out;
+}
+
+// The cloth's stretch in the plane of the pattern, for the shader's fine creases: Green strain per cloth triangle in
+// pattern (u, v), averaged at the vertices by area.
+PackedFloat32Array FailoringSim::get_display_strain() const {
+    PackedFloat32Array out;
+    if (!displayCurrent("get_display_strain")) return out;
+    const auto& x = solver_->positions();
+    const auto& tris = solver_->triangles();
+    const size_t n = x.size(), ne = dispEdges_.size() / 2;
+    std::vector<fl::Vec2> uv(n);
+    for (int p = 0; p < solver_->panelCount() && p < static_cast<int>(panelUV_.size()); ++p)
+        for (size_t k = 0; k < panelUV_[static_cast<size_t>(p)].size(); ++k) uv[static_cast<size_t>(solver_->firstVertex(p)) + k] = panelUV_[static_cast<size_t>(p)][k];
+    out.resize(static_cast<int64_t>(4 * (n + ne)));
+    float* o = out.ptrw();
+    std::fill(o, o + 4 * (n + ne), 0.0f);
+    for (const auto& t : tris) {
+        const fl::Vec2 a = uv[t[1]] - uv[t[0]], b = uv[t[2]] - uv[t[0]];
+        const double det = fl::cross(a, b), area = 0.5 * std::fabs(det);
+        if (area < 1e-12) continue;
+        const fl::Vec3 d1 = x[t[1]] - x[t[0]], d2 = x[t[2]] - x[t[0]];
+        const fl::Vec3 wu = (d1 * b.y - d2 * a.y) / det, wv = (d2 * a.x - d1 * b.x) / det;
+        const double e[3] = {0.5 * (fl::dot(wu, wu) - 1), 0.5 * (fl::dot(wv, wv) - 1), 0.5 * fl::dot(wu, wv)};
+        for (int v : t) {
+            for (int k = 0; k < 3; ++k) o[4 * v + k] += static_cast<float>(e[k] * area);
+            o[4 * v + 3] += static_cast<float>(area);
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const float w = o[4 * i + 3] > 0 ? 1.0f / o[4 * i + 3] : 0.0f;
+        for (int k = 0; k < 3; ++k) o[4 * i + k] = std::max(-0.5f, std::min(0.5f, o[4 * i + k] * w));
+        o[4 * i + 3] = 0;
+    }
+    for (size_t e = 0; e < ne; ++e)
+        for (int k = 0; k < 3; ++k) o[4 * (n + e) + k] = 0.5f * (o[4 * dispEdges_[2 * e] + k] + o[4 * dispEdges_[2 * e + 1] + k]);
     return out;
 }
 
@@ -771,23 +1021,14 @@ PackedVector3Array FailoringSim::get_display_normals(const PackedVector3Array& p
     if (positions.size() != nd) return out;  // not the display mesh of this sim: the caller computes them another way
     const Vector3* p = positions.ptr();
     // Smooth normals, each face weighted by the angle it subtends at the vertex, so long thin triangles do not pull the
-    // shading (as render/godot-editor's cloth_shade.gd did in GDScript; that weighting was lost when the normals moved
-    // here, which weighted by area).
-    std::vector<Vector3> n(static_cast<size_t>(nd), Vector3());
-    for (size_t t = 0; t + 2 < dispTris_.size(); t += 3) {
-        const int a = dispTris_[t], b = dispTris_[t + 1], c = dispTris_[t + 2];
-        const Vector3 e1 = p[b] - p[a], e2 = p[c] - p[a];
-        const Vector3 fn = e1.cross(e2);
-        const real_t len = fn.length();
-        if (len <= 1e-12) continue;
-        const Vector3 u = fn / len;
-        n[static_cast<size_t>(a)] += u * e1.angle_to(e2);
-        n[static_cast<size_t>(b)] += u * (p[a] - p[b]).angle_to(p[c] - p[b]);
-        n[static_cast<size_t>(c)] += u * (p[a] - p[c]).angle_to(p[b] - p[c]);
-    }
+    // shading; across a seam the two sides share theirs.
+    std::vector<fl::Vec3> P(static_cast<size_t>(nd)), N;
+    for (size_t i = 0; i < P.size(); ++i) P[i] = toFl(p[i]);
+    angleNormals(dispTris_, P, P.size(), N);
+    if (dispSmooth_) weldNormals(P, N, 0.006);
     out.resize(nd);
     Vector3* o = out.ptrw();
-    for (size_t i = 0; i < n.size(); ++i) o[i] = n[i].normalized();
+    for (size_t i = 0; i < N.size(); ++i) o[i] = toGd(N[i]);
     return out;
 }
 
@@ -799,6 +1040,7 @@ void FailoringSim::set_param(const String& name, real_t v) {
     else if (name == "display_levels") dispLevels_ = std::max(1, std::min(3, static_cast<int>(v)));  // before setup_display()
     else if (name == "seam_stiffness") p.seamStiffness = v;
     else if (name == "seam_ramp_frames") p.seamRampFrames = static_cast<int>(v);
+    else if (name == "seam_close_frames") p.seamCloseFrames = static_cast<int>(v);  // seams shorten to nothing over this many frames
     else if (name == "self_collision") p.selfCollision = v != 0;
     else if (name == "body_friction_mode") p.bodyFrictionMode = static_cast<int>(v);      // 0 after the solve, 2 inside it
     else if (name == "friction_slip_velocity") p.frictionSlipVelocity = v;              // m/s, mode 2 smoothing
@@ -823,6 +1065,17 @@ void FailoringSim::set_param(const String& name, real_t v) {
     else if (name == "cg_max_iterations") p.cgMaxIterations = static_cast<int>(v);
     else if (name == "strain_limit") p.strainLimit = v;
     else if (name == "newton_tolerance") p.newtonTolerance = v;
+    else if (name == "display_smooth") dispSmooth_ = v != 0;  // curved display surface and shared seam normals
+    else if (name == "single_precision") p.singlePrecision = v != 0;
+    // air resistance (cloth_air.cpp): drag coefficient (0 = no air), wind in m/s
+    else if (name == "air_drag") p.airDrag = v;
+    else if (name == "wind_x") p.wind.x = v;
+    else if (name == "wind_y") p.wind.y = v;
+    else if (name == "wind_z") p.wind.z = v;
+    else if (name == "edge_contact") p.edgeContact = v;       // N/m, body contact at edge middles (0 = vertices only)
+    else if (name == "self_friction") p.selfFriction = v;     // cloth on cloth, times the fabric's own friction coefficient
+    else if (name == "self_thickness") p.selfThickness = v;   // m
+    else if (name == "threads") fl::ThreadPool::get().setThreads(static_cast<int>(v));  // 0 = automatic
     else UtilityFunctions::push_warning("FailoringSim: unknown parameter ", name);
 }
 
@@ -856,6 +1109,8 @@ PackedInt32Array FailoringSim::get_indices() const {
         for (int k = 0; k < 3; ++k) o[3 * i + k] = t[i][k];
     return out;
 }
+
+int FailoringSim::get_self_intersections() { return solver_->selfIntersections(); }
 
 int FailoringSim::get_vertex_count() const { return solver_->vertexCount(); }
 int FailoringSim::get_triangle_count() const { return solver_->triangleCount(); }
@@ -987,6 +1242,9 @@ void FailoringSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_display_indices"), &FailoringSim::get_display_indices);
     ClassDB::bind_method(D_METHOD("get_display_normals", "positions"), &FailoringSim::get_display_normals);
     ClassDB::bind_method(D_METHOD("get_display_edges"), &FailoringSim::get_display_edges);
+    ClassDB::bind_method(D_METHOD("set_panel_layer", "panel", "layer"), &FailoringSim::set_panel_layer);
+    ClassDB::bind_method(D_METHOD("get_display_strain"), &FailoringSim::get_display_strain);
+    ClassDB::bind_method(D_METHOD("get_display_edge_data"), &FailoringSim::get_display_edge_data);
     ClassDB::bind_method(D_METHOD("get_display_positions", "margin"), &FailoringSim::get_display_positions, DEFVAL(0.0008));
 
     ClassDB::bind_method(D_METHOD("set_param", "name", "value"), &FailoringSim::set_param);
@@ -1000,5 +1258,6 @@ void FailoringSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_kinetic_energy"), &FailoringSim::get_kinetic_energy);
     ClassDB::bind_method(D_METHOD("get_max_seam_gap"), &FailoringSim::get_max_seam_gap);
     ClassDB::bind_method(D_METHOD("get_min_body_clearance"), &FailoringSim::get_min_body_clearance);
+    ClassDB::bind_method(D_METHOD("get_self_intersections"), &FailoringSim::get_self_intersections);
     ClassDB::bind_method(D_METHOD("get_solver_stats"), &FailoringSim::get_solver_stats);
 }

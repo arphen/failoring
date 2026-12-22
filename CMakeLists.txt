@@ -13,6 +13,8 @@ add_library(cloth_core STATIC
   cloth_core/src/cloth_implicit.cpp
   cloth_core/src/cloth_static.cpp
   cloth_core/src/cloth_friction.cpp
+  cloth_core/src/cloth_air.cpp
+  cloth_core/src/cloth_edge_contact.cpp
   cloth_core/src/cloth_vbd.cpp
   cloth_core/src/linear_ext.cpp
   cloth_core/src/cloth_contact_al.cpp
@@ -20,6 +22,7 @@ add_library(cloth_core STATIC
   cloth_core/src/material.cpp
   cloth_core/src/mesh_sizing.cpp
   cloth_core/src/sparse_chol.cpp
+  cloth_core/src/parallel.cpp
   cloth_core/src/metrics.cpp
   cloth_core/src/sdf_grid.cpp
   cloth_core/src/skin.cpp
@@ -30,6 +33,8 @@ add_library(cloth_core STATIC
   cloth_core/src/cloth_barrier.cpp)
 target_include_directories(cloth_core PUBLIC cloth_core/include)
 target_compile_options(cloth_core PRIVATE -Wall -Wextra)
+find_package(Threads REQUIRED)
+target_link_libraries(cloth_core PUBLIC Threads::Threads)
 
 # Optional threading of the SDF bake (sdf_grid.cpp uses #pragma omp only under #ifdef _OPENMP). Off by default.
 option(FL_OPENMP "Build cloth_core with OpenMP (parallel parts of the SDF bake)" OFF)

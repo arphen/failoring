@@ -77,7 +77,7 @@ var plan: Dictionary = {}
 var plan_name := ""
 var plan_notes := ""
 var fabric_id := "cotton_poplin"
-var quality := "preview"  # the Simulation quality setting (see QUALITIES and docs/PERF_NOTES.md for the default's numbers)
+var quality := "standard"  # the Simulation quality setting (see QUALITIES and docs/PERF_NOTES.md for the default's numbers)
 var draft_while_editing := false  # option: edits show a Draft preview; Play rebuilds at the chosen quality first
 var _edit_draft := false          # the sim shown now was built at Draft for an edit (see _on_debounce, _on_play)
 var motion := "walk"
@@ -224,9 +224,13 @@ var sew_check = SewCheck.new()   # "will it sew?" on the start pose of the curre
 # sewn with the arms raised sideways (DRESS_ABDUCT), then the arms come down to the standing pose before the walk. With
 # the arms down, the sleeve tube starts 8-14 cm from the armhole (docs/TEE_NOTES.md) and the seams pull the cap into the
 # armhole crumpled. FL_DRESS=0 turns it off, FL_DRESS=<radians> sets the angle.
-const DRESS_ABDUCT := 0.55
+const DRESS_ABDUCT := 0.85
 const DRESS_HOLD := 26        # frames in the dressing pose (the seams close: ramp_frames is 20)
 const DRESS_LOWER := 18       # frames to lower the arms
+# A garment with sleeves is sewn on a slim body (BodyGen.slim_offsets) that fills out to its real size once the seams are closed: the
+# seams close over the first DRESS_CLOSE of the hold, the body fills out over the rest. FL_SLIM=0 dresses the full body.
+const DRESS_CLOSE := 0.6
+var _slim_off := PackedVector3Array()    # offsets of the current sim's start body; empty: no slimming
 var body_dress = null         # BodyGen.stand_at(DRESS_ABDUCT) of the current body
 var _dress_abd := 0.0         # the abduction of the current sim's dressing pose (0: the sim starts standing)
 var _start_v3 := PackedVector3Array()   # the body the current sim starts on (dress or stand)
@@ -1081,9 +1085,15 @@ func showcase_inputs(qkey: String) -> Dictionary:
 	for e in outfit:
 		if bool(e["visible"]):
 			n_shown += 1
-	var q: Dictionary = QUALITIES[qkey]
+	var q: Dictionary = QUALITIES[qkey].duplicate()
+	var settle: int = q["frames"]
+	q["seam_close"] = _seam_close(settle)
+	var dress := []   # the same dressing as the live view: raised arms and a slim body for garments with sleeves
+	for fr in range(1, settle + 1):
+		dress.append(_dress_step(fr, settle))
 	return {"plan": {"pieces": _sim_pieces.duplicate(true), "seams": _sim_seams.duplicate(true)},
-		"sections": body_stand["sections"], "arms": body_stand["arms"], "stand": _stand_v3, "tris": _tris(),
+		"sections": _start_body["sections"], "arms": _start_body["arms"], "start": _slim_body(1.0), "dress": dress,
+		"stand": _stand_v3, "tris": _tris(),
 		"fabric_id": fabric_id, "quality": q, "quality_key": qkey, "seam_stiffness": seam_stiffness, "ramp_frames": ramp_frames,
 		"collide": self_collision or bool(q.get("self", false)) or n_shown > 1, "M": M, "body_rest": body_rest,
 		"body_key": JSON.stringify(meas)}
@@ -1155,7 +1165,7 @@ func take_shots() -> void:
 		status_label.text = "Shooting %d / %d: %s" % [i + 1, list.size(), s["name"]]
 		var fi: int = last if shoot_same_moment or motion != "walk" else maxi(0, last - int(round(64.0 * (1.0 - float(i) / float(list.size())))))
 		var fr: Dictionary = frames[mini(fi, last)]
-		_set_cloth_mesh_frozen(fr["pos"], fr["normal"])
+		_set_cloth_mesh_frozen(fr["pos"], fr["normal"], fr.get("strain", PackedFloat32Array()))
 		cur_cloth = fr["cloth"]
 		body_node.show_pose(fr["body"])
 		_body_key = ""
@@ -1190,8 +1200,8 @@ func take_shots() -> void:
 	status_label.text = "%d shots" % shots.size()
 
 
-func _set_cloth_mesh_frozen(disp: PackedVector3Array, nrm := PackedVector3Array()) -> void:
-	_set_cloth_mesh(disp, nrm)
+func _set_cloth_mesh_frozen(disp: PackedVector3Array, nrm := PackedVector3Array(), strain := PackedFloat32Array()) -> void:
+	_set_cloth_mesh(disp, nrm, strain)
 
 
 func _show_gallery(shots: Array, size: Array) -> void:
@@ -3433,7 +3443,12 @@ func regen_and_rebuild() -> void:
 	prev_body = {"x": (body_rest as Dictionary)["x"], "keys": (body_rest as Dictionary)["keys"]}
 	body_stand = BodyGen.stand(M, body_rest)
 	var dress_abd := float(OS.get_environment("FL_DRESS")) if OS.has_environment("FL_DRESS") else DRESS_ABDUCT
-	body_dress = BodyGen.stand_at(M, body_rest, dress_abd) if dress_abd > float(body_stand["armAbduct"]) + 0.05 else null
+	body_dress = null
+	if dress_abd > float(body_stand["armAbduct"]) + 0.05:
+		body_dress = BodyGen.stand_at(M, body_rest, dress_abd)
+		# the front and back are laid on the outline of the torso with its shoulders, as with the arms down: the outline of the
+		# raised arms would carry the armhole edges out along them
+		body_dress["sections"] = BodyGen.stand_at(M, body_rest, float(body_stand["armAbduct"]))["sections"]
 	soft.setup(M, meas, int(M["nb"]))
 	soft.gain = soft_gain
 	_store_active()
@@ -3546,6 +3561,9 @@ func rebuild() -> void:
 				_dress_abd = float(body_dress["armAbduct"])
 				break
 	_start_v3 = _to_v3a(start_body["pos"])
+	_slim_off = PackedVector3Array()
+	if _dress_abd > 0.0 and OS.get_environment("FL_SLIM") != "0":   # garments with sleeves
+		_slim_off = BodyGen.slim_offsets(M, start_body)
 	# sleeves that were never arranged by hand start the CLO way: a set-in sleeve's cap climbs the arm to the shoulder, and
 	# the sleeve slides along the arm to where its seams start closest to the armholes (arrange.gd fit_sleeve). Only the
 	# simulated copy changes; the pattern keeps its own wrap. A sleeve arranged on a dot carries "cap" and is left alone.
@@ -3559,8 +3577,11 @@ func rebuild() -> void:
 		q["body_h"] = body_h_override
 	# two or more garments need the solver's self collision: it is what keeps them apart (no seams join garments)
 	var collide := self_collision or bool(q.get("self", false)) or gs.size() > 1
+	# the seams close on the slim body, before it fills out (_make_job)
+	q = q.duplicate()
+	q["seam_close"] = _seam_close(int(q["frames"]))
 	var built: Dictionary = PlanLoader.build({"pieces": _sim_pieces, "seams": _sim_seams}, start_body["sections"], start_body["arms"],
-		_start_v3, _tris(), fabric_id, q, seam_stiffness, ramp_frames, collide)
+		_slim_body(1.0), _tris(), fabric_id, q, seam_stiffness, ramp_frames, collide)
 	if built.is_empty():
 		status_label.text = "sim build failed"
 		return
@@ -3583,7 +3604,7 @@ func rebuild() -> void:
 	for pid in built["order"]:
 		wraps[pid] = Wrap.new(Table.piece_by_id(_sim_pieces, pid), start_body["sections"], start_body["arms"])
 	mesh_edges = sim.get_display_edges()  # display vertex n + e is the middle of pair e (two subdivision levels, C++)
-	_shade.setup(meta, mesh_edges, _sim_pieces, fabric_id, _stand_v3, _disp_idx)
+	_shade.setup(meta, mesh_edges, _sim_pieces, fabric_id, _stand_v3, _disp_idx, sim.get_display_edge_data())
 	_col_key = []  # colours depend on the new meta/mesh_edges
 	_build_stitches()
 	_build_mat()
@@ -3701,20 +3722,7 @@ func _make_job() -> Dictionary:
 	var settle: int = q["frames"]
 	_jobs_made += 1
 	frame = _jobs_made
-	var job := {"body": _stand_v3, "move": false}
-	if _dress_abd > 0.0:
-		# dressing pose, then the arms come down (an eased blend of the abduction), then the standing body once. The hold
-		# is shortened so the arms are down before a walk starts (Draft settles in 36 frames).
-		var hold := mini(DRESS_HOLD, settle - DRESS_LOWER - 2)
-		if frame <= hold:
-			job["body"] = _start_v3
-		elif frame <= hold + DRESS_LOWER:
-			var u := _smooth(float(frame - hold) / float(DRESS_LOWER))
-			var abd := lerpf(_dress_abd, float(body_stand["armAbduct"]), u)
-			job["body"] = _to_v3a(BodyGen.pose(M, body_rest, 0.0, {"stride": 0.0, "arms": 0.0, "armAbduct": abd})["pos"])
-			job["move"] = true
-		elif frame == hold + DRESS_LOWER + 1:
-			job["move"] = true
+	var job := _dress_step(frame, settle)
 	if motion == "walk" and frame > settle:
 		walk_k += 1.0
 		var stride: float = _smooth(minf(1.0, walk_k / RAMP))
@@ -3726,10 +3734,62 @@ func _make_job() -> Dictionary:
 			"armAbduct": body_stand.get("armAbduct", BodyGen.ARM_ABDUCT)})
 		job["body"] = soft.apply(_to_v3a(pose["pos"]), true)
 		job["move"] = true
-	var f := float(frame)
-	if f <= float(ramp_frames) + 1.0 and ramp_frames > 0:
+	return job
+
+
+# Dressing, frame `fr` of the `settle` frames before a walk: the body the garment is put on, whether it moved, and the
+# gravity while it ramps up. Shared by the live view and the offline render (showcase_inputs).
+func _dress_step(fr: int, settle: int) -> Dictionary:
+	var job := {"body": _stand_v3, "move": false}
+	var hold := _dress_hold(settle)
+	if not _slim_off.is_empty() and fr <= hold:
+		# the slim body while the seams close, then it fills out (eased: at most about 3 mm a frame at the arm)
+		var close := int(hold * DRESS_CLOSE)
+		job["body"] = _slim_body(1.0 - _smooth(float(fr - close) / float(hold - close)))
+		job["move"] = fr > close
+		if fr == hold:
+			job["body"] = _start_v3
+	elif _dress_abd > 0.0:
+		# dressing pose, then the arms come down (an eased blend of the abduction), then the standing body once. The hold
+		# is shortened so the arms are down before a walk starts (Draft settles in 36 frames).
+		if fr <= hold:
+			job["body"] = _start_v3
+		elif fr <= hold + DRESS_LOWER:
+			var u := _smooth(float(fr - hold) / float(DRESS_LOWER))
+			var abd := lerpf(_dress_abd, float(body_stand["armAbduct"]), u)
+			job["body"] = _to_v3a(BodyGen.pose(M, body_rest, 0.0, {"stride": 0.0, "arms": 0.0, "armAbduct": abd})["pos"])
+			job["move"] = true
+		elif fr == hold + DRESS_LOWER + 1:
+			job["move"] = true
+	var f := float(fr)
+	if not _slim_off.is_empty():
+		# the weight comes on while the body fills out: before that nothing holds the garment up but the shoulders
+		if fr <= hold + 1:
+			var close := hold * DRESS_CLOSE
+			job["gravity"] = -9.81 * (0.03 + 0.97 * _smooth((f - close * 0.6) / (hold - close * 0.6)))
+	elif f <= float(ramp_frames) + 1.0 and ramp_frames > 0:
 		job["gravity"] = -9.81 * minf(1.0, pow(f / float(ramp_frames), 2.0))
 	return job
+
+
+# Frames the garment is held while it is sewn (the arms, if raised, come down after it).
+func _dress_hold(settle: int) -> int:
+	return mini(DRESS_HOLD, settle - DRESS_LOWER - 2)
+
+
+# Frames over which the seams close (the solver's seam_close_frames).
+func _seam_close(settle: int) -> int:
+	return int(_dress_hold(settle) * DRESS_CLOSE) if not _slim_off.is_empty() else ramp_frames + 4
+
+
+# The start body made slimmer by u (1 = as slim as it gets, 0 = its real size).
+func _slim_body(u: float) -> PackedVector3Array:
+	if _slim_off.is_empty() or u <= 0.0:
+		return _start_v3
+	var out := _start_v3.duplicate()
+	for i in out.size():
+		out[i] -= _slim_off[i] * u
+	return out
 
 
 # Worker side: the body bake, the gravity, one solver frame and the copies of the display and cloth positions. This is
@@ -3748,7 +3808,7 @@ func _run_step(job: Dictionary) -> Dictionary:
 	var t2 := Time.get_ticks_usec()
 	# the display normals are computed here, on the worker, so the main thread never reads sim while a step is in flight
 	var disp := sim.get_display_positions(0.0008)
-	var fr := {"pos": disp, "normal": sim.get_display_normals(disp), "cloth": sim.get_positions(),
+	var fr := {"pos": disp, "normal": sim.get_display_normals(disp), "strain": sim.get_display_strain(), "cloth": sim.get_positions(),
 		"body": job["body"], "ke": sim.get_kinetic_energy(), "gap": sim.get_max_seam_gap(),
 		"clear": sim.get_min_body_clearance(), "ms": (t2 - t1) / 1000.0, "bake": bake}
 	return {"frame": fr, "stats": sim.get_solver_stats(), "vcount": sim.get_vertex_count(),
@@ -3889,7 +3949,7 @@ func _show_current() -> void:
 			_show_stand_body()
 		else:
 			var fr: Dictionary = frames[i]
-			_set_cloth_mesh(fr["pos"], fr["normal"])
+			_set_cloth_mesh(fr["pos"], fr["normal"], fr.get("strain", PackedFloat32Array()))
 			cur_cloth = fr["cloth"]
 			body_node.show_pose(fr["body"])
 			_body_key = ""
@@ -3912,12 +3972,12 @@ var cur_cloth := PackedVector3Array()
 
 # nrm: the normals of disp from the sim (get_display_normals, computed by the worker). Without them, or when they do not
 # match (the stage-1 display before the sim), look.gd computes them.
-func _set_cloth_mesh(disp: PackedVector3Array, nrm := PackedVector3Array()) -> void:
+func _set_cloth_mesh(disp: PackedVector3Array, nrm := PackedVector3Array(), strain := PackedFloat32Array()) -> void:
 	if disp.is_empty() or _disp_idx.is_empty():
 		return
 	# one persistent ArrayMesh for the whole session, rebuilt per update with one surface per fabric (cloth_shade.gd).
 	# nrm (C++ display normals) is used as is; ClothShade falls back to Look.cloth_normals when it is empty.
-	_shade.fill(_cloth_am, cloth_node, disp, _cloth_colors(), nrm)
+	_shade.fill(_cloth_am, cloth_node, disp, _cloth_colors(), nrm, strain)
 
 
 var _cloth_am := ArrayMesh.new()
